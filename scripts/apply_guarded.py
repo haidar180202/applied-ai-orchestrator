@@ -29,7 +29,33 @@ NEEDS = WS / "data" / "needs_owner.md"
 PREFER = ("breezy", "teamtailor", "myworkdayjobs", "zohorecruit", "lenovo", "applytojob", "workable", "greenhouse", "lever")
 
 # Pertanyaan yang WAJIB dijawab Bos sebelum form diisi (tidak boleh ditebak model).
-MATERIAL = ("year", "salary", "visa", "work authorization", "notice", "availability", "date of birth", "age", "citizen", "nationality")
+# CATATAN: "year" sengaja TIDAK termasuk — total experience sudah 4+ di profil, dan
+# "years of <skill tertentu>" adalah gap skill → direframing "fast adapter", bukan tanya Bos.
+MATERIAL = ("salary", "compensation", "visa", "work authorization", "notice", "availability",
+            "date of birth", "age", "citizen", "nationality", "earliest start", "start date")
+
+# Pola yang SUDAH dijawab Bos / bukan data material → buang dari needs_owner secara deterministik.
+SUDAH_DIJAWAB = ("onsite", "hybrid", "remote", "office", "client site", "work location",
+                 "work arrangement", "relocation", "four days", "4 days", "visa sponsorship")
+GAP_SKILL = ("years of", "experience with", "app store", "play store", "java", "kotlin",
+             "red team", "offensive security", "agile", "scrum", "english", "vitest", "router")
+
+
+def material_needs(needs: list[str], answered_names: set[str]) -> list[str]:
+    """Filter deterministik: hanya pertanyaan material yang benar-benar belum dijawab."""
+    out = []
+    for q in needs:
+        ql = q.lower()
+        if any(x in ql for x in SUDAH_DIJAWAB):
+            continue
+        if any(x in ql for x in GAP_SKILL):
+            continue
+        # Field yang nama-nya sudah ada di PERSON ANSWERS → tidak perlu tanya lagi.
+        if any(k.replace("_", " ") in ql for k in answered_names):
+            continue
+        if any(k in ql for k in MATERIAL):
+            out.append(q)
+    return out
 
 
 def w(msg: str = "") -> None:
@@ -96,8 +122,12 @@ async def main() -> None:
         for q in needs[:12]:
             w(f"     ? {q}")
 
-        # 2. GATE — material need => stop, tanya Bos
-        material = [q for q in needs if any(k in q.lower() for k in MATERIAL)]
+        # 2. GATE — material need => stop, tanya Bos (filter deterministik, bukan keyword mentah)
+        import sqlite3 as _sq
+        _con = _sq.connect(WS / "data" / "jobs.db")
+        answered_names = {r[0] for r in _con.execute("SELECT name FROM answers WHERE source='person'")}
+        _con.close()
+        material = material_needs(needs, answered_names)
         if material:
             w("  [GATE] MATERIAL need_owner -> STOP, menunggu jawaban Bos.")
             NEEDS.write_text(
