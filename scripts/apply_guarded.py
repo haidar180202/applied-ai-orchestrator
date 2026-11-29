@@ -93,7 +93,7 @@ async def main() -> None:
     rows = [
         b for b in s.store.all()
         if getattr(b.job, "company", "").strip()
-        and b.status not in ("submitted", "failed", "blocked", "refused", "unconfirmed")
+        and b.status not in ("submitted", "failed", "blocked", "refused", "unconfirmed", "invalid")
         and any(p in getattr(b.job, "url", "").lower() for p in PREFER)
     ]
 
