@@ -2,20 +2,23 @@
 
 One file per application, written directly into the owner's folder:
 
-    /mnt/c/Users/NEP/Documents/my-auto-apply/<company>_<role>_<timestamp>.md
+    $AIHAWK_EXPORT_DIR/<company>_<role>_<timestamp>.md
 
-The timestamp is the moment of export (YYYYmmdd-HHMMSS), so files sort by recency.
-Only real facts from the job and the outcome are written — nothing is invented.
+Set ``AIHAWK_EXPORT_DIR`` to the owner's archive folder. When unset it falls back
+to ``~/Documents/my-auto-apply``. The timestamp is the moment of export
+(YYYYmmdd-HHMMSS), so files sort by recency. Only real facts from the job and the
+outcome are written — nothing is invented.
 """
 
 from __future__ import annotations
 
 import datetime
+import os
 import re
 from pathlib import Path
 from typing import Any
 
-EXPORT_BASE_DIR = Path("/mnt/c/Users/NEP/Documents/my-auto-apply")
+EXPORT_BASE_DIR = Path(os.environ.get("AIHAWK_EXPORT_DIR", str(Path.home() / "Documents" / "my-auto-apply")))
 
 
 def sanitize_filename(text: str) -> str:
