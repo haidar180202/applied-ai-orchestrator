@@ -1,0 +1,30 @@
+# ── Rahasia & konfigurasi lokal ──────────────────────────────────────────
+.env
+.env.*
+*.key
+*.pem
+credentials*
+secrets*
+profile.local.json
+
+# ── Data pribadi / hasil apply (jangan pernah ter-commit) ────────────────
+data/
+*.db
+*.db.*
+*.csv
+cv.md
+*.pdf
+*.docx
+proofs/
+screenshots/
+exports/
+
+# ── Runtime & cache ───────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.log
+*.stdout
+~$*
+.venv/
+venv/
+.DS_Store

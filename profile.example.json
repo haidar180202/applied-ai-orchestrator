@@ -1,0 +1,10 @@
+{
+  "_comment": "Salin ke profile.local.json lalu isi dengan data Anda. File local TIDAK masuk git.",
+  "rules": [
+    "Form 3 kolom nama: first_name, middle_name, last_name. Form 2 kolom: first_name_no_middle + last_name.",
+    "Gaji: sebutkan minimum yang dapat diterima di sini; jangan isi di bawahnya.",
+    "Visa: sebutkan kewarganegaraan & status sponsorship di sini.",
+    "Notice period: sebutkan di sini."
+  ],
+  "_profile_answers_note": "Jawaban person sebenarnya dibaca otomatis dari ~/.aihawk/data/jobs.db (source=person). Isi lewat AIHawk TUI, JANGAN taruh di file yang di-commit."
+}
