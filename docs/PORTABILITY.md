@@ -68,8 +68,11 @@ python scripts/install.py install
 
 Yang dilakukan:
 
-1. Menyuntik `# BEGIN/END ORACLE_GUARD` ke `session.py` setelah
-   `answers = self.store.answers()`.
+1. Menyuntik `# BEGIN/END ORACLE_GUARD` ke dalam `apply()` — tepat setelah
+   `answers = self.store.answers_text()`. **Bukan** setelah
+   `answers = self.store.answers()`: baris itu milik `mail()` dan berisi `dict`,
+   menambahkan teks di sana akan merusak `mail()`. Installer gagal keras bila
+   anchor `answers_text()` tidak ditemukan tepat satu kali.
 2. Menyuntik `# BEGIN/END EXPORT_HOOK` ke `_ended()` sebelum `return outcome`.
 3. Menyalin `scripts/exporter.py` ke `src/aihawk/exporter.py` bila belum ada.
 4. Men-seed aturan profil ke `answers` dengan `source=person` (tanpa menimpa yang sudah
@@ -94,19 +97,30 @@ bisa membuat AIHawk meng-upload format salah, dan menulis `cv-name.txt`.
 python scripts/install.py doctor
 ```
 
-Delapan invariant:
+Sembilan invariant (`doctor`):
 
 ```
-[PASS] guard + hook markers
-[PASS] profile rules (4 keys, source=person)
-[PASS] forbidden email absent
-[PASS] CV upload format (.pdf, no .md)
-[PASS] export hook installed
-[PASS] router reachable
-[PASS] no orphan browser
+[PASS] guard + export hook      — guard nyangkut di apply(), hook di _ended()
+[PASS] profile rules            — 4 key aturan, source=person
+[PASS] identity answers         — email + full_name, source=person
+[PASS] forbidden email          — email lama tidak muncul di DB/repo
+[PASS] CV upload format         — _own_cv() akan memilih original-cv.pdf
+[PASS] export hook              — aihawk/exporter.py terpasang
+[PASS] filter & scoring         — India dikecualikan, worldwide on, formula 1–5
+[PASS] router reachable         — /models menjawab
+[PASS] no orphan browser        — browser menempel ke AIHawk aktif, bukan orphan
 ```
 
 `doctor` hanya mencetak nama key & status — tidak pernah nilai profil.
+
+Dua hal yang perlu diingat soal `doctor`:
+
+- **Pemeriksaan CV meniru AIHawk.** AIHawk memakai `sorted(glob("original-cv.*"))[0]`,
+  jadi kalau ada `.md` atau `.docx` yang namanya lebih dulu secara alfabet, file itulah
+  yang di-upload. `doctor` FAIL bila pilihan pertama bukan `original-cv.pdf` — memperbaiki
+  dengan `setup-cv` yang otomatis menghapus sisa CV lama.
+- **`--dry-run` tidak pernah menulis.** `python scripts/install.py doctor --dry-run --mark-invalid`
+  hanya melaporkan berapa baris `All Cares` yang akan ditandai.
 
 Kalau job lama perlu ditandai ulang (mis. hasil fabrikasi), jalankan:
 

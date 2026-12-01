@@ -5,8 +5,9 @@ Subcommands
 install    patch session.py, seed profile rules, install the Markdown exporter,
            and check the NINE Router endpoint.
 setup-cv   put a PDF where AIHawk uploads it and drop any stale ``.md`` CV.
-doctor     verify the 8 invariants. ``--mark-invalid`` re-flags only the
+doctor     verify the 9 invariants. ``--mark-invalid`` re-flags only the
            known-fabricated ``All Cares`` rows; valid applications are untouched.
+           ``--dry-run`` reports what mark-invalid would touch without writing.
 reapply    re-patch after an AIHawk upgrade (no DB seeding).
 verify     doctor without mutation.
 
@@ -18,6 +19,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -366,13 +368,13 @@ def check_forbidden_email(db_path: Path) -> tuple[str, str]:
 
 def check_cv(workspace: Path) -> tuple[str, str]:
     cvs = workspace / "data" / "cvs"
-    pdf = cvs / "original-cv.pdf"
-    stale_md = cvs / "original-cv.md"
-    if not pdf.is_file():
-        return "FAIL", f"missing {pdf}"
-    if stale_md.is_file():
-        return "FAIL", f"remove {stale_md} (AIHawk may upload .md)"
-    return "PASS", str(pdf)
+    candidates = sorted(cvs.glob("original-cv.*")) if cvs.is_dir() else []
+    if not candidates:
+        return "FAIL", f"missing {cvs / 'original-cv.pdf'}"
+    picked = candidates[0]  # AIHawk's _own_cv() picks the first sorted glob match
+    if picked.name != "original-cv.pdf":
+        return "FAIL", f"AIHawk would upload {picked.name}; keep only original-cv.pdf"
+    return "PASS", str(picked)
 
 
 def check_export(aihawk_dir: Path) -> tuple[str, str]:
@@ -383,6 +385,41 @@ def check_export(aihawk_dir: Path) -> tuple[str, str]:
     if target:
         return "PASS", f"exporter present; dir={target}"
     return "PASS", "exporter present; dir falls back to ~/Documents/my-auto-apply"
+
+
+def check_filters(workspace: Path, aihawk_dir: Path) -> tuple[str, str]:
+    """Filter config + the scoring formula that AIHawk actually uses.
+
+    The formula lives in ``src/aihawk/scoring.py``, not in YAML — checking the
+    repo template alone would pass even if the library drifted.
+    """
+    missing: list[str] = []
+
+    config = workspace / "aihawk.yaml"
+    if not config.is_file():
+        missing.append(f"{config}")
+    else:
+        text = config.read_text(encoding="utf-8", errors="ignore")
+        if "open_worldwide: true" not in text:
+            missing.append("open_worldwide: true")
+        if "exclude_countries:" not in text:
+            missing.append("exclude_countries")
+        else:
+            block = text.split("exclude_countries:", 1)[1].split("\n\n", 1)[0]
+            if not any(token in block for token in ("IN", "India")):
+                missing.append("IN/India in exclude_countries")
+
+    scoring = aihawk_dir / "src" / "aihawk" / "scoring.py"
+    if not scoring.is_file():
+        missing.append(f"{scoring}")
+    else:
+        code = scoring.read_text(encoding="utf-8", errors="ignore")
+        if not re.search(r"round\(\s*1\s*\+\s*4\s*\*", code):
+            missing.append("score formula round(1 + 4 * certainty)")
+
+    if missing:
+        return "FAIL", "missing: " + ", ".join(missing)
+    return "PASS", "India excluded, worldwide on, score 1.0-5.0 intact"
 
 
 def check_orphans() -> tuple[str, str]:
@@ -462,6 +499,7 @@ def run_doctor(args: argparse.Namespace) -> int:
         ("forbidden email", *check_forbidden_email(db_path)),
         ("CV upload format", *check_cv(workspace)),
         ("export hook", *check_export(aihawk_dir)),
+        ("filter & scoring", *check_filters(workspace, aihawk_dir)),
         ("router reachable", *check_router()),
         ("no orphan browser", *check_orphans()),
     ]
@@ -478,7 +516,7 @@ def run_doctor(args: argparse.Namespace) -> int:
             failures += 1
 
     if getattr(args, "mark_invalid", False):
-        mark_invalid(db_path, dry_run=False)
+        mark_invalid(db_path, dry_run=getattr(args, "dry_run", False))
 
     print(f"\n  {passes} PASS, {skips} SKIP, {failures} FAIL (total {len(checks)})")
     return 1 if failures else 0
@@ -591,9 +629,10 @@ def build_parser() -> argparse.ArgumentParser:
     setup_cv.add_argument("--allow-non-pdf", action="store_true")
     setup_cv.set_defaults(func=run_setup_cv)
 
-    doctor = sub.add_parser("doctor", help="verify the 8 invariants")
+    doctor = sub.add_parser("doctor", help="verify the 9 invariants")
     common(doctor)
     doctor.add_argument("--mark-invalid", action="store_true", help="re-flag known fabricated jobs")
+    doctor.add_argument("--dry-run", action="store_true", help="report only; never mutate")
     doctor.set_defaults(func=run_doctor)
 
     verify = sub.add_parser("verify", help="doctor without mutation")

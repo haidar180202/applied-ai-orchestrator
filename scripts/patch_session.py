@@ -56,8 +56,10 @@ __INDENT__    log(f"Markdown export note: {export_err}")
 __INDENT__# END EXPORT_HOOK
 '''
 
+# This is the line inside ``apply()``. Do NOT anchor on ``answers = self.store.answers()``:
+# that line lives in ``mail()`` and is a dict, so appending guard text there breaks mail.
 GUARD_ANCHOR = re.compile(
-    r"^(?P<indent>[ \t]+)answers = self\.store\.answers\(\)[ \t]*(?P<eol>\r?\n)",
+    r"^(?P<indent>[ \t]+)answers = self\.store\.answers_text\(\)[ \t]*(?P<eol>\r?\n)",
     re.MULTILINE,
 )
 HOOK_ANCHOR = re.compile(
