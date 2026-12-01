@@ -572,10 +572,13 @@ def run_install(args: argparse.Namespace) -> int:
     print_header("summary")
     print(f"  answers: {counts['seeded']} seeded, {counts['updated']} updated, {counts['kept']} kept")
     print("  next   : python scripts/install.py doctor")
+
+    status, detail = check_rules(db_path)
+    print(f"  rules  : [{status}] {detail}")
     if not profile:
         print("  warning: no profile found; rules with {{...}} were skipped")
-        return 1
-    return 0
+    # A machine that already has the rules seeded is fine without a profile file.
+    return 0 if status == "PASS" else 1
 
 
 def run_setup_cv(args: argparse.Namespace) -> int:
