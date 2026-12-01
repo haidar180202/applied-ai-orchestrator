@@ -246,7 +246,19 @@ def patch_targets(aihawk_dir: Path, dry_run: bool) -> dict[str, str]:
 
     destination = aihawk_dir / "src" / "aihawk" / "exporter.py"
     if destination.is_file():
-        statuses["exporter"] = "present"
+        existing = destination.read_text(encoding="utf-8", errors="ignore")
+        if "AIHAWK_EXPORT_DIR" in existing:
+            statuses["exporter"] = "present (portable)"
+        elif dry_run:
+            statuses["exporter"] = "would replace (hardcoded export path)"
+        else:
+            stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+            backup = destination.with_name(destination.name + f".bak-{stamp}")
+            shutil.copy2(destination, backup)
+            shutil.copy2(EXPORTER_SRC, destination)
+            statuses["exporter"] = "replaced (was hardcoded)"
+            statuses["backup"] = str(backup)
+            print("  note: set AIHAWK_EXPORT_DIR to keep writing where the old hardcoded path pointed")
     elif dry_run:
         statuses["exporter"] = "would copy"
     else:
@@ -381,6 +393,9 @@ def check_export(aihawk_dir: Path) -> tuple[str, str]:
     exporter = aihawk_dir / "src" / "aihawk" / "exporter.py"
     if not exporter.is_file():
         return "FAIL", f"missing {exporter}"
+    text = exporter.read_text(encoding="utf-8", errors="ignore")
+    if "AIHAWK_EXPORT_DIR" not in text:
+        return "FAIL", "installed exporter has a hardcoded export path; rerun install"
     target = os.environ.get("AIHAWK_EXPORT_DIR")
     if target:
         return "PASS", f"exporter present; dir={target}"

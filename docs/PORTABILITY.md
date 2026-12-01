@@ -74,7 +74,10 @@ Yang dilakukan:
    menambahkan teks di sana akan merusak `mail()`. Installer gagal keras bila
    anchor `answers_text()` tidak ditemukan tepat satu kali.
 2. Menyuntik `# BEGIN/END EXPORT_HOOK` ke `_ended()` sebelum `return outcome`.
-3. Menyalin `scripts/exporter.py` ke `src/aihawk/exporter.py` bila belum ada.
+3. Menyalin `scripts/exporter.py` ke `src/aihawk/exporter.py` bila belum ada. Kalau versi
+   yang terpasang masih memakai **path export hardcoded**, installer mencadangkannya lalu
+   menggantinya dengan versi portabel (`AIHAWK_EXPORT_DIR`, fallback
+   `~/Documents/my-auto-apply`). Set `AIHAWK_EXPORT_DIR` bila ingin arsip lama tetap dipakai.
 4. Men-seed aturan profil ke `answers` dengan `source=person` (tanpa menimpa yang sudah
    ada, kecuali `--force`).
 5. Mengecek endpoint router (`/models`) tanpa mencetak API key.
@@ -105,7 +108,7 @@ Sembilan invariant (`doctor`):
 [PASS] identity answers         — email + full_name, source=person
 [PASS] forbidden email          — email lama tidak muncul di DB/repo
 [PASS] CV upload format         — _own_cv() akan memilih original-cv.pdf
-[PASS] export hook              — aihawk/exporter.py terpasang
+[PASS] export hook              — aihawk/exporter.py portabel (bukan path hardcoded)
 [PASS] filter & scoring         — India dikecualikan, worldwide on, formula 1–5
 [PASS] router reachable         — /models menjawab
 [PASS] no orphan browser        — browser menempel ke AIHawk aktif, bukan orphan
