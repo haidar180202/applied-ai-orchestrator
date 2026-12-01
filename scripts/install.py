@@ -35,8 +35,11 @@ try:  # running as ``python scripts/install.py``
         GUARD_BEGIN,
         HOOK_BEGIN,
         PatchError,
+        def_offset,
+        find_within,
         has_guard_logic,
         has_hook_logic,
+        next_def_offset,
         patch_file,
     )
 except ImportError:  # running as ``python -m scripts.install``
@@ -44,8 +47,11 @@ except ImportError:  # running as ``python -m scripts.install``
         GUARD_BEGIN,
         HOOK_BEGIN,
         PatchError,
+        def_offset,
+        find_within,
         has_guard_logic,
         has_hook_logic,
+        next_def_offset,
         patch_file,
     )
 
@@ -236,6 +242,14 @@ def seed_answers(db_path: Path, answers: dict[str, str], force: bool, dry_run: b
     return counts
 
 
+EXPORTER_PORTABLE_RE = re.compile(r"EXPORT_BASE_DIR\s*=\s*Path\(\s*os\.environ")
+
+
+def exporter_is_portable(text: str) -> bool:
+    """True only when the exporter reads its directory from the environment at runtime."""
+    return EXPORTER_PORTABLE_RE.search(text) is not None
+
+
 def patch_targets(aihawk_dir: Path, dry_run: bool) -> dict[str, str]:
     session = aihawk_dir / "src" / "aihawk" / "session.py"
     statuses: dict[str, str] = {}
@@ -247,7 +261,7 @@ def patch_targets(aihawk_dir: Path, dry_run: bool) -> dict[str, str]:
     destination = aihawk_dir / "src" / "aihawk" / "exporter.py"
     if destination.is_file():
         existing = destination.read_text(encoding="utf-8", errors="ignore")
-        if "AIHAWK_EXPORT_DIR" in existing:
+        if exporter_is_portable(existing):
             statuses["exporter"] = "present (portable)"
         elif dry_run:
             statuses["exporter"] = "would replace (hardcoded export path)"
@@ -297,7 +311,7 @@ def _def_offset(text: str, name: str) -> int:
 
 
 def check_markers(aihawk_dir: Path) -> tuple[str, str]:
-    """Both hooks must exist *and* sit in the right method.
+    """Both hooks must exist *and* sit in the right method body.
 
     Substring checks alone once passed while the guard was injected into
     ``mail()``; placement is the part that actually breaks applications.
@@ -317,26 +331,29 @@ def check_markers(aihawk_dir: Path) -> tuple[str, str]:
     if missing:
         return "FAIL", "missing: " + ", ".join(missing)
 
-    apply_at = _def_offset(text, "apply")
-    ended_at = _def_offset(text, "_ended")
-    record_at = _def_offset(text, "_record")
+    apply_at = def_offset(text, "apply")
+    ended_at = def_offset(text, "_ended")
+    record_at = def_offset(text, "_record")
     if min(apply_at, ended_at, record_at) < 0:
         return "FAIL", "apply()/_ended()/_record() not found; upstream layout changed"
 
-    guard_at = text.find(GUARD_BEGIN)
+    guard_at = find_within(
+        text,
+        (GUARD_BEGIN, "ORACLE_GUARD", "form_rules_"),
+        apply_at,
+        next_def_offset(text, apply_at),
+    )
     if guard_at < 0:
-        guard_at = text.find("ORACLE_GUARD")
-    if guard_at < 0:
-        guard_at = text.find("form_rules_")
-    hook_at = text.find(HOOK_BEGIN)
-    if hook_at < 0:
-        hook_at = text.find("export_applied_job")
-    if guard_at < 0 or hook_at < 0:
-        return "FAIL", "cannot locate guard/export hook text"
-
-    if not (apply_at < guard_at < ended_at):
         return "FAIL", "guard is not inside apply(); it would not see form answers"
-    if not (ended_at < hook_at < record_at):
+
+    used_at = find_within(text, ("apply_to_job(",), apply_at, next_def_offset(text, apply_at))
+    if used_at >= 0 and guard_at > used_at:
+        return "FAIL", "guard sits after apply_to_job(); it would never reach the form"
+
+    hook_at = find_within(
+        text, (HOOK_BEGIN, "export_applied_job"), ended_at, next_def_offset(text, ended_at)
+    )
+    if hook_at < 0:
         return "FAIL", "export hook is not inside _ended()"
 
     marked = GUARD_BEGIN in text and HOOK_BEGIN in text
@@ -430,7 +447,7 @@ def check_export(aihawk_dir: Path) -> tuple[str, str]:
         return "FAIL", f"missing {exporter}"
     text = exporter.read_text(encoding="utf-8", errors="ignore")
     # The env var must be read at runtime, not mentioned in a docstring.
-    if not re.search(r"EXPORT_BASE_DIR\s*=\s*Path\(\s*os\.environ", text):
+    if not exporter_is_portable(text):
         return "FAIL", "installed exporter has a hardcoded export path; rerun install"
     target = os.environ.get("AIHAWK_EXPORT_DIR")
     if target:
@@ -515,20 +532,23 @@ def mark_invalid(db_path: Path, dry_run: bool) -> None:
         return
     con = sqlite3.connect(db_path)
     try:
+        where = "company = ? AND status IN ('submitted','sent','unconfirmed','scored','new')"
+        # PRAGMA does not raise for a missing table, so the first real query decides.
         try:
             columns = {row[1] for row in con.execute("PRAGMA table_info(jobs)")}
+            count = con.execute(f"SELECT count(*) FROM jobs WHERE {where}", ("All Cares",)).fetchone()[0]
         except sqlite3.OperationalError as exc:
-            print(f"  mark-invalid: jobs table unreadable ({exc}), skipped")
+            print(f"  mark-invalid: jobs table unusable ({exc}), skipped")
             return
-        where = "company = ? AND status IN ('submitted','sent','unconfirmed','scored','new')"
+
         if dry_run:
-            try:
-                count = con.execute(f"SELECT count(*) FROM jobs WHERE {where}", ("All Cares",)).fetchone()[0]
-            except sqlite3.OperationalError as exc:
-                print(f"  mark-invalid: cannot count ({exc}), skipped")
-                return
             print(f"  mark-invalid: would mark {count} All Cares row(s)")
             return
+
+        if not count:
+            print("  mark-invalid: 0 All Cares row(s) to mark")
+            return
+
         assignments = ["status='invalid'"]
         params: list[Any] = []
         if "verdict" in columns:
@@ -539,8 +559,12 @@ def mark_invalid(db_path: Path, dry_run: bool) -> None:
             assignments.append("updated=?")
             params.append(datetime.now().isoformat(timespec="seconds"))
         params.append("All Cares")
-        cursor = con.execute(f"UPDATE jobs SET {', '.join(assignments)} WHERE {where}", params)
-        con.commit()
+        try:
+            cursor = con.execute(f"UPDATE jobs SET {', '.join(assignments)} WHERE {where}", params)
+            con.commit()
+        except sqlite3.OperationalError as exc:
+            print(f"  mark-invalid: update failed ({exc}), database unchanged")
+            return
         print(f"  mark-invalid: {cursor.rowcount} All Cares row(s) marked invalid")
     finally:
         con.close()

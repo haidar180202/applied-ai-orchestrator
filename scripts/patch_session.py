@@ -96,10 +96,31 @@ def _one(pattern: re.Pattern[str], text: str, label: str) -> re.Match[str]:
     return matches[0]
 
 
-def _def_offset(text: str, name: str) -> int:
+def def_offset(text: str, name: str) -> int:
     """Offset of ``def <name>(`` / ``async def <name>(`` at method indentation."""
     match = re.search(rf"^[ \t]+(?:async )?def {re.escape(name)}\(", text, re.MULTILINE)
     return match.start() if match else -1
+
+
+def next_def_offset(text: str, offset: int) -> int:
+    """Offset of the next method definition after ``offset`` (start of its end boundary)."""
+    for match in re.finditer(r"^[ \t]+(?:async )?def \w+\(", text, re.MULTILINE):
+        if match.start() > offset:
+            return match.start()
+    return len(text)
+
+
+def find_within(text: str, needles: tuple[str, ...], start: int, stop: int) -> int:
+    """First occurrence of any needle inside ``text[start:stop]``, as an absolute offset.
+
+    Searching inside the method body matters: a healthy file may import
+    ``export_applied_job`` at module top, and a global search would then point at
+    the import instead of the call site.
+    """
+    body = text[start:stop]
+    hits = [body.find(needle) for needle in needles]
+    hits = [hit for hit in hits if hit >= 0]
+    return start + min(hits) if hits else -1
 
 
 def verify_placement(text: str) -> None:
@@ -109,34 +130,32 @@ def verify_placement(text: str) -> None:
     ``dict`` in ``mail()``. Text-level markers alone cannot tell the difference,
     so placement is checked before anything is written.
     """
-    apply_at = _def_offset(text, "apply")
-    ended_at = _def_offset(text, "_ended")
-    record_at = _def_offset(text, "_record")
+    apply_at = def_offset(text, "apply")
+    ended_at = def_offset(text, "_ended")
+    record_at = def_offset(text, "_record")
     if min(apply_at, ended_at, record_at) < 0:
         raise PatchError(
             "cannot find apply()/_ended()/_record() in session.py; upstream layout changed"
         )
 
-    guard_at = text.find(GUARD_BEGIN)
+    apply_stop = next_def_offset(text, apply_at)
+    ended_stop = next_def_offset(text, ended_at)
+
+    guard_at = find_within(text, (GUARD_BEGIN, "ORACLE_GUARD", "form_rules_"), apply_at, apply_stop)
     if guard_at < 0:
-        guard_at = text.find("ORACLE_GUARD")
-    if guard_at < 0:
-        guard_at = text.find("form_rules_")
-    if guard_at < 0:
-        raise PatchError("guard text not found after patching")
-    if not (apply_at < guard_at < ended_at):
         raise PatchError(
-            "guard landed outside apply(); it must be inserted after "
-            "'answers = self.store.answers_text()', never inside mail()"
+            "guard text not found inside apply(); it must sit right after "
+            "'answers = self.store.answers_text()'"
         )
 
-    hook_at = text.find(HOOK_BEGIN)
+    # Sitting inside apply() is not enough: it has to run before the answers are used.
+    used_at = find_within(text, ("apply_to_job(",), apply_at, apply_stop)
+    if used_at >= 0 and guard_at > used_at:
+        raise PatchError("guard sits after apply_to_job(); it would never reach the form")
+
+    hook_at = find_within(text, (HOOK_BEGIN, "export_applied_job"), ended_at, ended_stop)
     if hook_at < 0:
-        hook_at = text.find("export_applied_job")
-    if hook_at < 0:
-        raise PatchError("export hook text not found after patching")
-    if not (ended_at < hook_at < record_at):
-        raise PatchError("export hook landed outside _ended()")
+        raise PatchError("export hook text not found inside _ended()")
 
 
 def patch_text(text: str) -> tuple[str, dict[str, str]]:
