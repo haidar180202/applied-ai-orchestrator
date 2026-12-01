@@ -117,18 +117,34 @@ Sembilan invariant (`doctor`):
 
 `doctor` hanya mencetak nama key & status — tidak pernah nilai profil.
 
-Dua hal yang perlu diingat soal `doctor`:
+Tiga hal yang perlu diingat soal `doctor`:
 
 - **Pemeriksaan CV meniru AIHawk.** AIHawk memakai `sorted(glob("original-cv.*"))[0]`,
   jadi kalau ada `.md` atau `.docx` yang namanya lebih dulu secara alfabet, file itulah
   yang di-upload. `doctor` FAIL bila pilihan pertama bukan `original-cv.pdf` — memperbaiki
   dengan `setup-cv` yang otomatis menghapus sisa CV lama.
-- **Pemeriksaan guard memeriksa posisi, bukan cuma teks.** Guard harus berada di antara
-  `apply()` dan `_ended()`. Kalau guard mendarat di `mail()` (tempat `answers` bertipe
-  `dict`), `doctor` FAIL walaupun teks guard-nya ada. `patch_session.py` juga menolak
-  menulis file bila posisinya salah.
+- **Pemeriksaan guard memeriksa posisi, bukan cuma teks.** Guard harus berada di dalam
+  badan `apply()` — setelah `answers = self.store.answers_text()` dan sebelum
+  `apply_to_job()`. Guard di `mail()` (tempat `answers` bertipe `dict`), di `_is_closed()`,
+  atau di ekor `apply()` semuanya FAIL. `patch_session.py` menolak menulis file bila
+  posisinya salah.
 - **`--dry-run` tidak pernah menulis.** `python scripts/install.py doctor --dry-run --mark-invalid`
   hanya melaporkan berapa baris `All Cares` yang akan ditandai.
+
+### 6b. Uji patcher tanpa menyentuh library
+
+Kalau mau memastikan patcher bekerja sebelum menyentuh checkout, jalankan pada salinan:
+
+```bash
+python scripts/selfcheck.py --aihawk-dir "$HOME/tools/Jobs_Applier_AI_Agent_AIHawk"
+```
+
+Perintah ini menyalin `session.py` ke direktori sementara, mem-patch, lalu memeriksa 12 hal:
+guard ada di dalam `apply()` dan sebelum `apply_to_job()`, `mail()` tidak berubah,
+hasil parse valid, jalankan kedua tidak menggandakan blok, dan setiap penempatan yang
+salah (di `mail()`, di `_is_closed()`, di ekor `apply()`, hook di `_record()`) ditolak.
+Library asli tidak disentuh. Butuh checkout yang **belum** dipatch — kalau sudah,
+jalankan `git stash`/`git checkout` dulu atau arahkan `--session` ke file bersih.
 
 Kalau job lama perlu ditandai ulang (mis. hasil fabrikasi), jalankan:
 

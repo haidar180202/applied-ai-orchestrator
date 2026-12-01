@@ -16,6 +16,7 @@ CLI ringan untuk mengorkestrasi auto-apply AIHawk dengan **Profile Oracle**: set
 | `scripts/exporter.py` | Exporter satu-file Markdown untuk status `submitted` |
 | `scripts/install.py` | Installer portabel: patch guard, seed rules, setup CV, `doctor` |
 | `scripts/patch_session.py` | Injector marker-based untuk `ORACLE_GUARD` + hook export (idempoten) |
+| `scripts/selfcheck.py` | Uji patcher pada salinan `session.py`: posisi guard/hook, idempotensi, penolakan salah tempat |
 | `config/rules.example.json` | Template 4 aturan guard dengan placeholder |
 | `config/aihawk.example.yaml` | Referensi router/filter/scoring (tanpa secret) |
 | `docs/PORTABILITY.md` | Panduan pasang di device baru + 9 invariant `doctor` |

@@ -304,12 +304,6 @@ def check_router() -> tuple[str, str]:
         return "FAIL", f"{type(exc).__name__}: {exc}"
 
 
-def _def_offset(text: str, name: str) -> int:
-    """Offset of ``def <name>(`` / ``async def <name>(`` at method indentation."""
-    match = re.search(rf"^[ \t]+(?:async )?def {re.escape(name)}\(", text, re.MULTILINE)
-    return match.start() if match else -1
-
-
 def check_markers(aihawk_dir: Path) -> tuple[str, str]:
     """Both hooks must exist *and* sit in the right method body.
 
