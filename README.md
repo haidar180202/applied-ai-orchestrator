@@ -14,6 +14,11 @@ CLI ringan untuk mengorkestrasi auto-apply AIHawk dengan **Profile Oracle**: set
 | `scripts/apply_guarded.py` | Alur apply berjaga: preflight → gate → apply → validate → export |
 | `scripts/proof_apply.py` | Harness apply yang membuktikan satu lamaran benar-benar `submitted` |
 | `scripts/exporter.py` | Exporter satu-file Markdown untuk status `submitted` |
+| `scripts/install.py` | Installer portabel: patch guard, seed rules, setup CV, `doctor` |
+| `scripts/patch_session.py` | Injector marker-based untuk `ORACLE_GUARD` + hook export (idempoten) |
+| `config/rules.example.json` | Template 4 aturan guard dengan placeholder |
+| `config/aihawk.example.yaml` | Referensi router/filter/scoring (tanpa secret) |
+| `docs/PORTABILITY.md` | Panduan pasang di device baru + 8 invariant `doctor` |
 | `profile.example.json` | Template aturan pribadi — salin ke `profile.local.json` (di-ignore) |
 
 ## Prasyarat
@@ -28,10 +33,19 @@ CLI ringan untuk mengorkestrasi auto-apply AIHawk dengan **Profile Oracle**: set
 ```bash
 git clone https://github.com/haidar180202/applied-ai-orchestrator.git
 cd applied-ai-orchestrator
-cp profile.example.json scripts/profile.local.json   # lalu isi sesuai data Anda
+cp profile.example.json profile.local.json      # lalu isi semua YOUR_...
+
+export NINE_ROUTER_URL="http://localhost:20128/v1"
+export NINE_ROUTER_KEY="..."                    # jangan ditulis ke repo
+export AIHAWK_EXPORT_DIR="$HOME/Documents/my-auto-apply"
+
+python scripts/install.py install               # patch guard + hook + seed rules
+python scripts/install.py setup-cv --cv "$HOME/CV.pdf"
+python scripts/install.py doctor                # 8 invariant PASS/FAIL
 ```
 
 `profile.local.json`, `.env`, `cv.md`, `*.db`, `*.csv`, dan folder `data/` **sengaja di-gitignore**.
+Panduan lengkap device baru: [`docs/PORTABILITY.md`](docs/PORTABILITY.md).
 
 ## Pemakaian
 

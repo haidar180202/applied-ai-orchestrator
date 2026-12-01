@@ -1,0 +1,9 @@
+{
+  "_comment": "Template aturan guard. Disalin ke profile.local.json (gitignored) lalu placeholder diisi. JANGAN commit nilai asli.",
+  "rules": {
+    "form_rules_never_invent": "HARD RULES: NEVER invent or change personal data. Use ONLY the exact values above. If a field is not in these answers, leave it blank or write Negotiable. NEVER type USD salary, foreign city, or any city not listed here.",
+    "location_field_rule": "For location/city questions write exactly: {{LOCATION}}. Remote worldwide OK. NEVER select or type a city not in the profile.",
+    "salary_field_rule": "For salary questions write exactly: Negotiable based on role and responsibilities, minimum {{MIN_SALARY}}. NEVER convert to USD and NEVER type a made-up amount.",
+    "work_authorization_rule": "{{CITIZENSHIP}}; needs visa sponsorship; open to relocation and remote worldwide."
+  }
+}

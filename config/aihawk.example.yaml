@@ -1,0 +1,33 @@
+# Template konfigurasi AIHawk untuk repo ini.
+# Semua nilai rahasia dibaca dari environment — JANGAN tulis key di file ini.
+# Salin nilai ini ke config AIHawk lokal atau jadikan referensi saat setup.
+
+router:
+  base_url: ${NINE_ROUTER_URL}
+  api_key: ${NINE_ROUTER_KEY}
+  model: cx/codex-auto-review
+  fallback_models:
+    - cx/gpt-6-luna
+
+filters:
+  exclude: []
+  locations: []
+  countries: []
+  exclude_countries:
+    - IN
+  open_worldwide: true
+  max_age_days: 15
+
+scoring:
+  # score = round(1 + 4 * certainty, 1) — pertahankan rentang 1.0–5.0
+  formula: "round(1 + 4 * certainty, 1)"
+  min: 1.0
+  max: 5.0
+
+export:
+  dir: ${AIHAWK_EXPORT_DIR}
+
+# Catatan:
+# - `ag/*` dan `ocg/*` dihindari saat apply karena gateway lokal rentan CLOSE-WAIT.
+# - Model utama `cx/codex-auto-review`, fallback `cx/gpt-6-luna`.
+# - Filter India ditolak lewat `exclude_countries: [IN]`, bukan teks bebas.

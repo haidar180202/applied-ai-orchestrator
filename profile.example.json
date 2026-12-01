@@ -1,10 +1,26 @@
 {
-  "_comment": "Salin ke profile.local.json lalu isi dengan data Anda. File local TIDAK masuk git.",
-  "rules": [
-    "Form 3 kolom nama: first_name, middle_name, last_name. Form 2 kolom: first_name_no_middle + last_name.",
-    "Gaji: sebutkan minimum yang dapat diterima di sini; jangan isi di bawahnya.",
-    "Visa: sebutkan kewarganegaraan & status sponsorship di sini.",
-    "Notice period: sebutkan di sini."
-  ],
-  "_profile_answers_note": "Jawaban person sebenarnya dibaca otomatis dari ~/.aihawk/data/jobs.db (source=person). Isi lewat AIHawk TUI, JANGAN taruh di file yang di-commit."
+  "_comment": "Salin ke profile.local.json (gitignored), ganti semua YOUR_..., lalu jalankan: python scripts/install.py install. JANGAN commit nilai asli.",
+  "answers": {
+    "first_name": "YOUR_FIRST_NAME",
+    "middle_name": "YOUR_MIDDLE_NAME",
+    "last_name": "YOUR_LAST_NAME",
+    "full_name": "YOUR_FULL_NAME",
+    "first_name_no_middle": "YOUR_FIRST_AND_MIDDLE",
+    "last_name_no_middle": "YOUR_LAST_NAME",
+    "phone": "YOUR_PHONE_WITH_COUNTRY_CODE",
+    "email": "YOUR_EMAIL",
+    "linkedin": "YOUR_LINKEDIN_URL",
+    "date_of_birth": "YOUR_DATE_OF_BIRTH",
+    "location": "YOUR_CITY, YOUR_COUNTRY",
+    "min_salary": "YOUR_MINIMUM_SALARY",
+    "citizenship": "YOUR_CITIZENSHIP",
+    "notice_period": "YOUR_NOTICE_PERIOD",
+    "experience_years": "YOUR_TOTAL_YEARS"
+  },
+  "rules": {
+    "form_rules_never_invent": "HARD RULES: NEVER invent or change personal data. Use ONLY the exact values above. If a field is not in these answers, leave it blank or write Negotiable. NEVER type USD salary, foreign city, or any city not listed here.",
+    "location_field_rule": "For location/city questions write exactly: {{LOCATION}}. Remote worldwide OK. NEVER select or type a city not in the profile.",
+    "salary_field_rule": "For salary questions write exactly: Negotiable based on role and responsibilities, minimum {{MIN_SALARY}}. NEVER convert to USD and NEVER type a made-up amount.",
+    "work_authorization_rule": "{{CITIZENSHIP}}; needs visa sponsorship; open to relocation and remote worldwide."
+  }
 }
