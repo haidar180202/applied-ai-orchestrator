@@ -290,22 +290,57 @@ def check_router() -> tuple[str, str]:
         return "FAIL", f"{type(exc).__name__}: {exc}"
 
 
+def _def_offset(text: str, name: str) -> int:
+    """Offset of ``def <name>(`` / ``async def <name>(`` at method indentation."""
+    match = re.search(rf"^[ \t]+(?:async )?def {re.escape(name)}\(", text, re.MULTILINE)
+    return match.start() if match else -1
+
+
 def check_markers(aihawk_dir: Path) -> tuple[str, str]:
+    """Both hooks must exist *and* sit in the right method.
+
+    Substring checks alone once passed while the guard was injected into
+    ``mail()``; placement is the part that actually breaks applications.
+    """
     session = aihawk_dir / "src" / "aihawk" / "session.py"
     if not session.is_file():
         return "FAIL", f"not found: {session}"
     text = session.read_text(encoding="utf-8")
     guard = has_guard_logic(text)
     hook = has_hook_logic(text)
-    if guard and hook:
-        marked = GUARD_BEGIN in text and HOOK_BEGIN in text
-        return "PASS", "guard + export hook present" + ("" if marked else " (unmarked, behaviour active)")
+
     missing = []
     if not guard:
         missing.append("guard")
     if not hook:
         missing.append("export hook")
-    return "FAIL", "missing: " + ", ".join(missing)
+    if missing:
+        return "FAIL", "missing: " + ", ".join(missing)
+
+    apply_at = _def_offset(text, "apply")
+    ended_at = _def_offset(text, "_ended")
+    record_at = _def_offset(text, "_record")
+    if min(apply_at, ended_at, record_at) < 0:
+        return "FAIL", "apply()/_ended()/_record() not found; upstream layout changed"
+
+    guard_at = text.find(GUARD_BEGIN)
+    if guard_at < 0:
+        guard_at = text.find("ORACLE_GUARD")
+    if guard_at < 0:
+        guard_at = text.find("form_rules_")
+    hook_at = text.find(HOOK_BEGIN)
+    if hook_at < 0:
+        hook_at = text.find("export_applied_job")
+    if guard_at < 0 or hook_at < 0:
+        return "FAIL", "cannot locate guard/export hook text"
+
+    if not (apply_at < guard_at < ended_at):
+        return "FAIL", "guard is not inside apply(); it would not see form answers"
+    if not (ended_at < hook_at < record_at):
+        return "FAIL", "export hook is not inside _ended()"
+
+    marked = GUARD_BEGIN in text and HOOK_BEGIN in text
+    return "PASS", "guard in apply(), hook in _ended()" + ("" if marked else " (unmarked, behaviour active)")
 
 
 def check_rules(db_path: Path) -> tuple[str, str]:
@@ -394,7 +429,8 @@ def check_export(aihawk_dir: Path) -> tuple[str, str]:
     if not exporter.is_file():
         return "FAIL", f"missing {exporter}"
     text = exporter.read_text(encoding="utf-8", errors="ignore")
-    if "AIHAWK_EXPORT_DIR" not in text:
+    # The env var must be read at runtime, not mentioned in a docstring.
+    if not re.search(r"EXPORT_BASE_DIR\s*=\s*Path\(\s*os\.environ", text):
         return "FAIL", "installed exporter has a hardcoded export path; rerun install"
     target = os.environ.get("AIHAWK_EXPORT_DIR")
     if target:
@@ -479,10 +515,18 @@ def mark_invalid(db_path: Path, dry_run: bool) -> None:
         return
     con = sqlite3.connect(db_path)
     try:
-        columns = {row[1] for row in con.execute("PRAGMA table_info(jobs)")}
+        try:
+            columns = {row[1] for row in con.execute("PRAGMA table_info(jobs)")}
+        except sqlite3.OperationalError as exc:
+            print(f"  mark-invalid: jobs table unreadable ({exc}), skipped")
+            return
         where = "company = ? AND status IN ('submitted','sent','unconfirmed','scored','new')"
         if dry_run:
-            count = con.execute(f"SELECT count(*) FROM jobs WHERE {where}", ("All Cares",)).fetchone()[0]
+            try:
+                count = con.execute(f"SELECT count(*) FROM jobs WHERE {where}", ("All Cares",)).fetchone()[0]
+            except sqlite3.OperationalError as exc:
+                print(f"  mark-invalid: cannot count ({exc}), skipped")
+                return
             print(f"  mark-invalid: would mark {count} All Cares row(s)")
             return
         assignments = ["status='invalid'"]
@@ -589,6 +633,9 @@ def run_setup_cv(args: argparse.Namespace) -> int:
         return 2
     if source.suffix.lower() != ".pdf" and not args.allow_non_pdf:
         print("ERROR: upload the PDF version (or pass --allow-non-pdf)", file=sys.stderr)
+        return 2
+    if source.suffix.lower() == ".pdf" and source.read_bytes()[:5] != b"%PDF-":
+        print(f"ERROR: {source.name} is not a real PDF (header mismatch)", file=sys.stderr)
         return 2
 
     cvs = workspace / "data" / "cvs"

@@ -96,6 +96,49 @@ def _one(pattern: re.Pattern[str], text: str, label: str) -> re.Match[str]:
     return matches[0]
 
 
+def _def_offset(text: str, name: str) -> int:
+    """Offset of ``def <name>(`` / ``async def <name>(`` at method indentation."""
+    match = re.search(rf"^[ \t]+(?:async )?def {re.escape(name)}\(", text, re.MULTILINE)
+    return match.start() if match else -1
+
+
+def verify_placement(text: str) -> None:
+    """Raise when the guard or hook sits outside the method that needs it.
+
+    The guard appends to ``answers``, which is a ``str`` in ``apply()`` but a
+    ``dict`` in ``mail()``. Text-level markers alone cannot tell the difference,
+    so placement is checked before anything is written.
+    """
+    apply_at = _def_offset(text, "apply")
+    ended_at = _def_offset(text, "_ended")
+    record_at = _def_offset(text, "_record")
+    if min(apply_at, ended_at, record_at) < 0:
+        raise PatchError(
+            "cannot find apply()/_ended()/_record() in session.py; upstream layout changed"
+        )
+
+    guard_at = text.find(GUARD_BEGIN)
+    if guard_at < 0:
+        guard_at = text.find("ORACLE_GUARD")
+    if guard_at < 0:
+        guard_at = text.find("form_rules_")
+    if guard_at < 0:
+        raise PatchError("guard text not found after patching")
+    if not (apply_at < guard_at < ended_at):
+        raise PatchError(
+            "guard landed outside apply(); it must be inserted after "
+            "'answers = self.store.answers_text()', never inside mail()"
+        )
+
+    hook_at = text.find(HOOK_BEGIN)
+    if hook_at < 0:
+        hook_at = text.find("export_applied_job")
+    if hook_at < 0:
+        raise PatchError("export hook text not found after patching")
+    if not (ended_at < hook_at < record_at):
+        raise PatchError("export hook landed outside _ended()")
+
+
 def patch_text(text: str) -> tuple[str, dict[str, str]]:
     """Return ``(patched_text, statuses)`` without touching the filesystem."""
     statuses: dict[str, str] = {}
@@ -116,6 +159,7 @@ def patch_text(text: str) -> tuple[str, dict[str, str]]:
         text = text[: match.start()] + block + text[match.start() :]
         statuses["hook"] = "patched"
 
+    verify_placement(text)
     return text, statuses
 
 

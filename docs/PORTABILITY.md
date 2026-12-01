@@ -92,7 +92,8 @@ python scripts/install.py setup-cv --cv "$HOME/CV.pdf"
 ```
 
 Ini menaruh `~/.aihawk/data/cvs/original-cv.pdf`, menghapus `original-cv.md` yang
-bisa membuat AIHawk meng-upload format salah, dan menulis `cv-name.txt`.
+bisa membuat AIHawk meng-upload format salah, dan menulis `cv-name.txt`. Header file
+diperiksa: file yang berekstensi `.pdf` tapi bukan PDF asli ditolak.
 
 ### 6. Verifikasi
 
@@ -122,6 +123,10 @@ Dua hal yang perlu diingat soal `doctor`:
   jadi kalau ada `.md` atau `.docx` yang namanya lebih dulu secara alfabet, file itulah
   yang di-upload. `doctor` FAIL bila pilihan pertama bukan `original-cv.pdf` — memperbaiki
   dengan `setup-cv` yang otomatis menghapus sisa CV lama.
+- **Pemeriksaan guard memeriksa posisi, bukan cuma teks.** Guard harus berada di antara
+  `apply()` dan `_ended()`. Kalau guard mendarat di `mail()` (tempat `answers` bertipe
+  `dict`), `doctor` FAIL walaupun teks guard-nya ada. `patch_session.py` juga menolak
+  menulis file bila posisinya salah.
 - **`--dry-run` tidak pernah menulis.** `python scripts/install.py doctor --dry-run --mark-invalid`
   hanya melaporkan berapa baris `All Cares` yang akan ditandai.
 
