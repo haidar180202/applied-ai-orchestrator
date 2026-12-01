@@ -143,8 +143,13 @@ Perintah ini menyalin `session.py` ke direktori sementara, mem-patch, lalu memer
 guard ada di dalam `apply()` dan sebelum `apply_to_job()`, `mail()` tidak berubah,
 hasil parse valid, jalankan kedua tidak menggandakan blok, dan setiap penempatan yang
 salah (di `mail()`, di `_is_closed()`, di ekor `apply()`, hook di `_record()`) ditolak.
-Library asli tidak disentuh. Butuh checkout yang **belum** dipatch — kalau sudah,
-jalankan `git stash`/`git checkout` dulu atau arahkan `--session` ke file bersih.
+Library asli tidak disentuh.
+
+Kalau struktur upstream tidak punya method terkait (mis. tanpa `_is_closed()`), check itu
+dilaporkan `SKIP`, bukan `PASS` — jadi ringkasannya selalu jujur soal apa yang benar-benar
+diuji. Ringkasan wajib 12 baris; kalau ada yang hilang, perintah keluar dengan status 1.
+Butuh checkout yang **belum** dipatch, baik bertanda `# BEGIN ORACLE_GUARD` maupun patch
+lama tanpa marker — keduanya ditolak dengan pesan jelas.
 
 Kalau job lama perlu ditandai ulang (mis. hasil fabrikasi), jalankan:
 
