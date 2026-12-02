@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "applied-ai-orchestrator"
+version = "1.1.0"
+description = "Auto-apply AIHawk dengan Profile Oracle: tiga gate, gaji dari aturan, arsip yang jujur."
+readme = "README.md"
+requires-python = ">=3.10"
+authors = [{ name = "haidar180202" }]
+keywords = ["aihawk", "job-application", "automation", "profile-oracle"]
+dependencies = []
+
+[project.scripts]
+aio = "aio.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.hatch.build]
+exclude = [
+  "**/__pycache__",
+  "**/*.pyc",
+  "**/*.db",
+  "**/*.log",
+  "profile.local.json",
+  ".git",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["aio"]
+
+# The scripts stay exactly where they are in the repo. The wheel carries a copy so
+# `uv tool install` works without a git checkout on the target machine. Nothing in
+# `scripts/` is modified — `aio` runs them as subprocesses, same as the .sh wrappers.
+[tool.hatch.build.targets.wheel.force-include]
+"scripts" = "aio/_repo/scripts"
+"config" = "aio/_repo/config"
+"profile.example.json" = "aio/_repo/profile.example.json"
+"docs" = "aio/_repo/docs"
+"skill" = "aio/_repo/skill"

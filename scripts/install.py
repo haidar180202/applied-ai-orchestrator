@@ -708,7 +708,7 @@ def run_install(args: argparse.Namespace) -> int:
 
     print_header("summary")
     print(f"  answers: {counts['seeded']} seeded, {counts['updated']} updated, {counts['kept']} kept")
-    print("  next   : python scripts/install.py doctor")
+    print("  next   : aio doctor   (atau: python scripts/install.py doctor)")
 
     status, detail = check_rules(db_path)
     print(f"  rules  : [{status}] {detail}")

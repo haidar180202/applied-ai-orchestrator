@@ -26,29 +26,63 @@ CLI ringan untuk mengorkestrasi auto-apply AIHawk dengan **Profile Oracle**: set
 
 ## Prasyarat
 
-- AIHawk terpasang (cek `aihawk --version`) dan `~/.aihawk/` berisi `.env`, `cv.md`, `data/jobs.db`.
-- NINE Router aktif di `ORCAROUTER_BASE_URL` (default `http://localhost:20128/v1`).
-- Jawaban profil disimpan di `jobs.db` dengan `source=person` — **bukan** di repo ini.
-- `uv` tersedia (wrapper memakai `uv tool run --from aihawk`).
+- Linux/macOS/WSL.
+- Python 3.10+.
+- `uv` untuk jalur utama. `get.sh` memasangnya bila belum ada.
+- Router lokal aktif saat menjalankan `aio config`.
 
 ## Instalasi
 
+### Jalur utama: satu perintah
+
 ```bash
-git clone https://github.com/haidar180202/applied-ai-orchestrator.git
-cd applied-ai-orchestrator
-cp profile.example.json profile.local.json      # lalu isi semua YOUR_...
-
-export NINE_ROUTER_URL="http://localhost:20128/v1"
-export NINE_ROUTER_KEY="..."                    # jangan ditulis ke repo
-export AIHAWK_EXPORT_DIR="$HOME/Documents/my-auto-apply"
-
-python scripts/install.py install               # patch session.py + apply.py + seed rules
-python scripts/install.py setup-cv --cv "$HOME/CV.pdf"
-python scripts/install.py doctor                # 10 invariant PASS/FAIL
+uv tool install git+https://github.com/haidar180202/applied-ai-orchestrator
+aio config      # router, folder, profil; belum menyentuh AIHawk
+aio install     # patch AIHawk + seed rules
+aio doctor      # 10 invariant
 ```
 
-`profile.local.json`, `.env`, `cv.md`, `*.db`, `*.csv`, dan folder `data/` **sengaja di-gitignore**.
-Panduan lengkap device baru: [`docs/PORTABILITY.md`](docs/PORTABILITY.md).
+Untuk mesin tanpa `uv`, bootstrap sekali:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/haidar180202/applied-ai-orchestrator/main/get.sh | bash
+```
+
+Pin versi dengan `AIO_REF=v1.1.0`. `get.sh` hanya memasang CLI. Ia tidak membaca atau menulis
+profil, tidak menambal AIHawk, dan tidak meminta secret.
+
+### Konfigurasi
+
+`aio config` menyimpan konfigurasi ke `~/.config/applied-ai-orchestrator/config.json` dengan
+permission `600`, lalu memperbarui `~/.aihawk/.env` dengan backup. API key selalu disamarkan di
+output. Jika AIHawk belum ditemukan, CLI **menawarkan** clone; tidak clone diam-diam.
+
+```bash
+aio config
+aio config show
+aio config path
+aio config set paths.export_dir "$HOME/Documents/my-auto-apply"
+```
+
+Profil lama di DB lokal (`source=person`) dideteksi dan tidak ditanya ulang. Profil baru dapat
+diisi lewat wizard; data langsung masuk DB lokal, bukan repo. `aio install` menolak jalan sebelum
+`aio config` lengkap.
+
+### Perintah utama
+
+| Perintah | Fungsi |
+|---|---|
+| `aio config` | wizard konfigurasi |
+| `aio install` | patch AIHawk + seed rules |
+| `aio doctor` | cek 10 invariant |
+| `aio setup-cv --cv FILE.pdf` | pasang CV |
+| `aio apply` | apply berjaga Gate A/B/C |
+| `aio oracle <subcommand>` | teruskan ke Oracle |
+| `aio status` | status config, AIHawk, profil, gate |
+| `aio upgrade` | upgrade CLI lalu reapply |
+
+Jalur lama tetap didukung: `python scripts/install.py ...`, `scripts/oracle.sh`, dan
+`scripts/assist.sh`.
 
 ## Pemakaian
 
@@ -100,7 +134,9 @@ Uji satu lamaran: `AIHAWK_MAX_JOBS=1`, tambah `AIHAWK_DRY_RUN=1` untuk latihan t
 
 ## Model
 
-Default `cx/codex-auto-review`, fallback `cx/gpt-6-luna`. Bisa diubah lewat env `AIHAWK_FALLBACK_MODELS`. Hindari `ag/*` dan `ocg/*` saat apply — rentan `CLOSE-WAIT`/timeout pada gateway lokal.
+Default router model mengikuti konfigurasi lokal. `aio config` menyimpan fallback dan median model;
+secret tidak masuk repo. Provider mati `ag/*` dan `ocg/*` tidak direkomendasikan. Untuk data pribadi,
+gunakan model zero-retention sesuai `skills/model-routing`.
 
 ## Lisensi
 
