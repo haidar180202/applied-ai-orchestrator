@@ -2,8 +2,8 @@
 name: ai-hawk-cv-tailor-and-router-orchestrator
 description: >
   Validates and automatically installs feder-cr/Jobs_Applier_AI_Agent_AIHawk if missing,
-  configures local NINE Router integration with tiered model routing (GPT-6.0 / CX-SOL default
-  and ChatGPT / CX-Astra 6.0 for complex edge cases), analyzes job requirements against the
+  configures local NINE Router integration with tiered model routing (the configured zero-retention model default
+  and the configured escalation model for complex edge cases), analyzes job requirements against the
   candidate's base CV to identify skill gaps, generates a tailored CV document, and prepares
   or triggers the installed auto-apply workflow for target roles.
   Use this skill whenever the user wants to auto-apply to jobs, tailor a CV/resume for a job description,
@@ -16,12 +16,14 @@ description: >
 # AIHawk Auto-Apply Orchestrator, NINE Router Configurator & Tailored CV Generator
 
 ## Core Target Repository & Model Routing Defaults
-- **Target Auto-Apply Repository**: `https://github.com/feder-cr/Jobs_Applier_AI_Agent_AIHawk.git`
-- **Default Local Install Path**: `./tools/Jobs_Applier_AI_Agent_AIHawk` (or user-specified)
-- **Local LLM Gateway**: **NINE Router** — read existing local config, base URL, API key/auth, and model aliases from local env/config files. Never hardcode secrets.
-- **Model Routing Policy**:
-  - **Standard tasks** (JD parsing, skill matching, CV bullet tailoring, config formatting): NINE Router → **GPT-6.0 / CX-SOL**
-  - **Complex / high-stakes edge cases** (deep skill-gap remediation, ambiguous screening questions, tricky ATS form logic, conflict resolution, retries after failure): NINE Router → **ChatGPT / CX-Astra 6.0**
+- **Target Auto-Apply Repository**: `AIHAWK_REPOSITORY_URL` (default upstream configured by the operator)
+- **Default Local Install Path**: `$AIHAWK_DIR` (or user-specified)
+- **Local LLM Gateway**: local router; read URL, authentication, and model aliases from local config/env. Never hardcode secrets.
+- **Default model**: use the configured zero-retention model. Current safe default: `opencode/deepseek-v4.1-flash-free`.
+- **Escalation**: use a configured paid/review model only when explicitly permitted by the owner. Never silently fall back to dead or unverified providers.
+- **Privacy**: never send CV, profile, contact details, salary, application data, client code, or secrets to models whose provider may train on prompts or says not to submit personal/confidential data.
+- **Model status**: verify availability before routing. Treat `ag/*` and `ocg/*` as unavailable
+  references only; never route work to them while their providers are down.
 
 ## Inputs Expected
 - **Base CV**: file path or raw text (plus optional master experience/project notes)
@@ -37,8 +39,8 @@ description: >
 
 ### Phase 2 — NINE Router Discovery & Model Tier Configuration
 1. Detect NINE Router config (env vars, local config files, ports, endpoints, active router settings).
-2. Map **GPT-6.0 / CX-SOL** as default model for standard steps.
-3. Map **ChatGPT / CX-Astra 6.0** as escalation model for complex/edge cases.
+2. Map **the configured zero-retention model** as default model for standard steps.
+3. Map **the configured escalation model** as escalation model for complex/edge cases.
 4. Wire model mapping into AIHawk config — no raw secrets in tracked files or output.
 
 ### Phase 3 — Job Requirement Extraction & CV Skill Gap Analysis
@@ -62,7 +64,7 @@ description: >
 3. **Otherwise**: Deliver Skill Gap Report + Tailored CV + NINE Router Routing Summary + Exact Run Command/Config.
 
 ## Phase 6 — Proof of Submit (the only thing that counts)
-A lamaran dianggap **benar-benar terkirim** hanya bila `status == 'submitted'` di `jobs.db`.
+A lamaran dianggap **benar-benar terkirim** hanya bila `status == 'submitted'` di `$AIHAWK_WORKSPACE/data/jobs.db`.
 Jangan pernah melaporkan `sent` dari TUI sebagai bukti. Status lain:
 
 | Status | Arti |
@@ -72,26 +74,26 @@ Jangan pernah melaporkan `sent` dari TUI sebagai bukti. Status lain:
 | `blocked` / `failed` / `refused` | Tidak kekirim |
 
 Verifikasi wajib baca 4 sumber, bukan log:
-1. `jobs.db` → `status`, `verdict`, `verdict_evidence`, `final_url`, `screenshot`, `sent_at`
-2. `applied.csv` → baris dengan `Status=submitted` + `What the page said`
+1. `$AIHAWK_WORKSPACE/data/jobs.db` → `status`, `verdict`, `verdict_evidence`, `final_url`, `screenshot`, `sent_at`
+2. `$AIHAWK_WORKSPACE/data/applied.csv` → baris dengan `Status=submitted` + `What the page said`
 3. File screenshot (jika ada)
-4. Export Markdown ringan di folder dokumen Bos
+4. Export Markdown ringan di configured export folder
 
 Jalankan lewat jalur yang sama seperti tombol `a` di TUI:
 `Session(ws).send([item], log, begin, done, note)` → `done(it, out)` memberi `out.status` dan `out.proof`.
 
 ## Phase 7 — Upload Format Fix (critical, learned the hard way)
 AIHawk mengirim **dua hal berbeda** yang sering tertukar:
-- **Teks untuk model** → `~/.aihawk/cv.md` (dari parsing resume; `.md` dipakai model untuk mengisi form)
-- **File yang di-upload ke form** → `~/.aihawk/data/cvs/original-cv.*` (dipilih `_own_cv()`, sorted glob → `kept[0]`)
+- **Teks untuk model** → `$AIHAWK_WORKSPACE/cv.md` (dari parsing resume; `.md` dipakai model untuk mengisi form)
+- **File yang di-upload ke form** → `$AIHAWK_WORKSPACE/data/cvs/original-cv.*` (dipilih `_own_cv()`, sorted glob → `kept[0]`)
 
 Mayoritas ATS **menolak `.md`** (hanya terima PDF/DOC/DOCX/RTF). Gejala:
 `note = "Resume rejected: site accepts PDF, DOC, DOCX, RTF only; provided file is .md"`
 
 Perbaikan:
 ```bash
-CVS=~/.aihawk/data/cvs
-cp "/path/CV.pdf" "$CVS/original-cv.pdf"     # PDF paling ATS-friendly
+CVS="$AIHAWK_WORKSPACE/data/cvs"
+cp "$CV_SOURCE_PDF" "$CVS/original-cv.pdf"     # PDF paling ATS-friendly
 rm -f "$CVS/original-cv.md"                   # WAJIB: kalau ada, _own_cv() tetap pilih .md
 printf '%s' "NamaCV.pdf" > "$CVS/cv-name.txt"
 ```
@@ -127,16 +129,16 @@ Agent **tidak boleh** hanya menjadi eksekutor. Sebelum dan selama auto-apply, la
 bertanya bila perlu, dan sadar berapa besar input yang dikirim ke model.
 
 ### 9.1 Thinking mode (reasoning, bukan eksekutor buta)
-Untuk setiap JD, jalankan reasoning pass dulu memakai model eskalasi **ChatGPT / CX-Astra 6.0**
+Untuk setiap JD, jalankan reasoning pass dulu memakai model eskalasi **the configured escalation model**
 (NINE Router). Prompt minimal:
 > "Analyze this job description against the candidate's CV. List: (1) matched skills,
 > (2) gaps, (3) reframing strategy, (4) three risks, (5) any question you need answered
 > before applying. Do not invent experience."
 
-Simpan hasilnya ke `~/.aihawk/data/thinking/<slug>.md`. **Jangan apply** sebelum pertanyaan
-material (gaji, visa/lokasi, level, ketersediaan) dijawab oleh Owner Team / Bos Haidar.
+Simpan hasilnya ke `$AIHAWK_WORKSPACE/data/thinking/<slug>.md`. **Jangan apply** sebelum pertanyaan
+material (gaji, visa/lokasi, level, ketersediaan) dijawab oleh the profile owner.
 
-### 9.2 Clarification ke Bos
+### 9.2 Clarification ke profile owner
 Kalau ada informasi yang tidak ada di `cv.md` maupun `answers`, **pakai tool `question`**
 untuk bertanya — jangan nebak, jangan diam-diam pakai default. Contoh: ekspektasi gaji,
  status visa, remote vs onsite, prioritas antara dua role.
@@ -145,7 +147,7 @@ untuk bertanya — jangan nebak, jangan diam-diam pakai default. Contoh: ekspekt
 Sebelum mengirim prompt ke model, hitung ukuran input:
 - `words = len(text.split())`
 - `tokens ≈ ceil(len(text) / 4)`
-- Laporkan ke Bos bila ada batas: `current: N kata / limit: M kata`.
+- Laporkan ke profile owner bila ada batas: `current: N kata / limit: M kata`.
 
 Kalau melebihi batas (misal diminta maksimal 100 kata):
 1. Buang contoh & kalimat berulang.
@@ -157,12 +159,12 @@ Tool: `scripts/assist.py` → `python assist.py budget --file cv.md --limit 100`
 ### 9.4 JD ↔ CV-aware model query & update
 Setiap JD baru ⇒ prompt ikut di-update. Susunan prompt wajib memuat:
 1. Job description terbaru (source of truth untuk requirement).
-2. Ringkasan **role experience Bos dari `cv.md`** (bukan CV generik).
+2. Ringkasan **role experience owner profile from `cv.md`** (bukan CV generik).
 3. `answers` dengan `source=person` (nama, kontak, LinkedIn, tanggal lahir).
 4. Pertanyaan eksplisit: `"What is missing, and what should be reframed?"`
 
 Keluaran model: `tailored_summary`, `gap_notes`, `questions_for_owner`.
-Tulis balik ke `cv.md` / `answers` **hanya setelah disetujui Bos** (zero fabrication).
+Tulis balik ke `cv.md` / `answers` **hanya setelah disetujui profile owner** (zero fabrication).
 
 ### 9.5 Thinking saat eksekusi form
 Saat model mengisi form ATS, minta dia **berpikir dulu** sebelum mengklik:
@@ -170,57 +172,11 @@ Saat model mengisi form ATS, minta dia **berpikir dulu** sebelum mengklik:
 confirmed it. If anything is unclear, say 'unconfirmed' — never guess."`
 Ini mencegah `status=sent` palsu; bukti tetap harus `submitted` + evidence (Phase 6).
 
-## Verified Field Notes — setup Bos Haidar (2026-11-29)
-- **Gateway**: NINE Router `http://localhost:20128/v1`. Primary `cx/codex-auto-review`.
-- **Fallback chain**: `cx/gpt-6-luna,ag/gemini-3.8-flash,ag/claude-sonnet-4-6,ocg/glm-5.3-flash,ocg/kimi-k2.7-code`.
-  Trigger: 400/402/403/404/408/409/425/429/5xx atau hang lokal >30 dtk.
-- **Gateway lokal pakai `chat.completions` + `response_format=json_object`**. Jangan pakai
-  `json_schema strict` / `with_raw_response`. Parse dengan `json.JSONDecoder().raw_decode(content.lstrip())`
-  (mengatasi `Extra data: line 1 column ...`).
-- **Skor**: `score = round(1 + 4 * certainty, 1)` — biarkan di rentang 1.0–5.0, jangan diubah.
-- **Filter**: `exclude=()`, `locations=()`, `countries=()`, `exclude_countries=('IN','India')`,
-  `open_worldwide=true`, `max_age_days=15`. India ditolak; `Indiana` (US) tidak false-positive.
-  Semua level (junior remote / middle / senior) open.
-- **Library**: 82 chunk PAR1; jendela 15 hari. Kalau `readiness() < 100%`, perbaiki lewat
-  jalur resmi `lib.sync(manifest, cfg.database)` — jangan hapus chunk paksa. Cek integritas
-  dengan magic bytes `PAR1` di awal & akhir file.
-- **Browser**: `firefox-70`; `browser_blockers()` harus `[]`; dependency `websockets>=13` wajib
-  di `pyproject.toml`.
-- **Export**: riwayat apply ditulis ringan ke `.md` (bukan docx) via `exporter.py` + hook di
-  `session.py` (method `_ended()`), folder dari env `AIHAWK_EXPORT_DIR` (default: folder dokumen pemilik).
-  **Satu file per lamaran yang berhasil**, langsung di folder itu (tanpa sub-folder):
-  `<company>_<role>_<timestamp>.md`, timestamp = `YYYYmmdd-HHMMSS` waktu export.
-  Contoh: `<company>_<role>_<YYYYmmdd-HHMMSS>.md`.
-  Hook HANYA jalan untuk `outcome.status == "submitted"` dan meneruskan `proof`
-  (verdict/evidence/final_url/screenshot) + `sent_at`. Isi file: role, status, waktu apply,
-  lokasi, gaji (jika ada), posting URL, halaman akhir, CV yang di-upload, verdict, bukti
-  halaman, screenshot, dan ringkasan deskripsi job — **tanpa mengarang data**.
-  Backfill manual untuk job lama: panggil `export_applied_job(job, 'submitted', proof=..., sent_at=...)`.
-- **Proses background**: tiap kali tool call di-abort (Bos kirim pesan saat tool jalan), child
-  process ikut mati. Untuk apply panjang, pakai `setsid ... &` + log ke file, bukan `nohup ... &`
-  biar benar-benar detach. Jangan tinggalkan proses AIHawk aktif saat selesai.
-
-## Confirmed Working Path (2026-11-29, Bos Haidar)
-- **ATS paling stabil**: Breezy (`*.breezy.hr`). Lamaran pertama yang benar-benar `submitted`
-  lewat `https://vigil-global.breezy.hr/p/80505a89809b01-frontend-developer-react-typescript`
-  (TXP, Frontend Developer – React/TypeScript, score 3.6).
-- Bukti lengkap: `status=submitted`, `verdict=submitted`,
-  `verdict_evidence="Application Submitted; URL ends /apply/submitted"`,
-  `final_url=.../apply/submitted`, `page_text="Application Submitted — Your application has
-  been submitted successfully. Good luck!"`, screenshot di `~/.aihawk/data/proofs/*.png`,
-  baris `applied.csv` ber-`Status="sent and confirmed"`.
-- Export Markdown otomatis **terverifikasi end-to-end** lewat `Session._ended()`: file
-  `TXP_Frontend-Developer-React-TypeScript_<timestamp>.md` muncul di
-  folder eksport pemilik dengan pola `company_role_timestamp.md`.
-- **Gagal / jangan diulang**: `careers-page.com` (upload input disembunyikan → `blocked`,
-  dua kali). `applytojob.com` sempat hang di LLM fallback chain → batasi
-  `AIHAWK_FALLBACK_MODELS` ke model sehat (`cx/gpt-6-luna,cx/codex-auto-review`) saat run.
-- Urutan trial yang disarankan: Breezy → Teamtailor → Workday → Zoho → applytojob.
-- `scripts/assist.py think` **terverifikasi** menghasilkan `matched/gaps/reframing/risks/
-  questions_for_owner` + summary ≤100 kata tanpa mengarang. Jalankan via `scripts/assist.sh`
-  (bukan `python3` langsung — butuh environment `uv tool run --from aihawk`).
-- `scripts/assist.py budget` terverifikasi mendeteksi `cv.md` = 656 kata > limit 100 dan
-  menghasilkan ringkasan otomatis dengan fakta keras dipertahankan.
+## Operational Notes
+- Use `aio config` for router/path/profile setup; use `aio install` only after configuration is complete.
+- Prefer `aio doctor` before a live run.
+- Keep secrets in local config/env files with restrictive permissions; never commit them.
+- For long runs, use the documented detached process pattern and stop orphan processes before reporting completion.
 
 ## Phase 10 — Penjaga Profil & Aplikasi Terjaga
 
@@ -283,14 +239,14 @@ Uji: 12 → 5 → 0 untuk gap skill teknis. Gate STOP menulis `data/needs_owner.
 Apply lewat `Session.send()` dengan aturan anti-fabrikasi dari `answers` disuntikkan ke model form.
 Export hanya `submitted` (hook `session._ended()`); `invalid`/`blocked`/`failed` tak diekspor.
 
-**Sumber profil:** `~/.aihawk/cv.md` + `answers source=person` di `~/.aihawk/data/jobs.db` +
+**Sumber profil:** `$AIHAWK_WORKSPACE/cv.md` + `answers source=person` di `$AIHAWK_WORKSPACE/data/jobs.db` +
 opsional `profile.local.json` (di-gitignore). Batas gaji, visa, notice, total tahun, dan aturan
 nama/kontak dibaca dari DB — **jangan hardcode**. Nilai profil asli tidak pernah ditulis di repo.
 
 **Bukti:** 50 field terjawab dengan `needs_owner=0`; gate STOP terverifikasi; validasi menangkap
 dua kasus pengarangan gaji/lokasi sebelum dianggap sukses; dua lamaran Breezy `valid` + bukti.
 
-**Repo:** `https://github.com/haidar180202/applied-ai-orchestrator` branch `main` — kode +
+**Repo:** kode +
 template + dokumentasi saja. Nol PII/token di remote; wrapper portable via env `AIHAWK_DIR`.
 Panduan lengkap: `docs/PHASE-10.md` di repo.
 
