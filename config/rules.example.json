@@ -4,6 +4,11 @@
     "form_rules_never_invent": "HARD RULES: NEVER invent or change personal data. Use ONLY the exact values above. If a field is not in these answers, leave it blank or write Negotiable. NEVER type USD salary, foreign city, or any city not listed here.",
     "location_field_rule": "For location/city questions write exactly: {{LOCATION}}. Remote worldwide OK. NEVER select or type a city not in the profile.",
     "salary_field_rule": "For salary questions write exactly: Negotiable based on role and responsibilities, minimum {{MIN_SALARY}}. NEVER convert to USD and NEVER type a made-up amount.",
+    "_field_rule_salary_range": "If the posting states a minimum-maximum range, the expected salary is the MAXIMUM of that range. Never type the minimum.",
+    "_field_rule_salary_remote": "For a fully remote role, a slightly lower number is acceptable, but NEVER below {{MIN_SALARY}} (IDR THP).",
+    "_field_rule_salary_overseas": "For an onsite role outside Indonesia, use the market median for the role, seniority and location: never the cheapest and never the highest.",
+    "_field_rule_salary_floor": "The IDR floor of {{MIN_SALARY}} THP always wins: even for an onsite role abroad, never propose less than that after conversion.",
+    "work_arrangement_rule": "Never answer 'hybrid only' or 'onsite only'. Answer: open to full onsite, hybrid, and remote worldwide; visa sponsorship needed for work outside Indonesia.",
     "work_authorization_rule": "{{CITIZENSHIP}}; needs visa sponsorship; open to relocation and remote worldwide."
   }
 }

@@ -234,17 +234,41 @@ yang sama — **Profile Oracle**. Bukan opsional; ini gerbang mutu.
 **Prinsip:** sumber dulu baru kata · tanya jangan nebak · kode yang memutuskan, bukan model ·
 validasi dua arah · jujur lebih kuat dari palsu (*fast adapter*, bukan klaim experience).
 
-**`oracle.py`** (`oracle.sh`) — tiga mode, output JSON:
+**`oracle.py`** (`oracle.sh`) — subcommand, output JSON:
 - `bundle` — ringkasan profil tanpa nilai rahasia (cek Oracle melihat profil benar).
 - `preflight --jd <file>` — petakan field ATS, jawab HANYA dari profil, sisakan `needs_owner`
   untuk data yang benar-benar absen. Mengubah "model mengisi form" jadi "model mengisi form
   yang sudah disetujui".
-- `validate --filled <file>` — `valid|invalid|need_owner` + `checks` + `corrections`.
+- `validate --filled <file>` — `valid|invalid|need_owner` + `checks` (field, status, alasan).
   Artefak form (nama file CV, consent, status, URL) bukan data profil → jangan memicu `need_owner`.
+- `profile-check` — Gate A: audit deterministik data kanonik (`source=person` menang,
+  `source=cv` isi gap). AI hanya membaca field `ai_review`; tanpa AI, verdict tetap sah.
+- `ats-match --jd <file> [--location]` — Gate B: skor `0.65×must + 0.25×nice + 0.10`,
+  band `strong≥75 / borderline≥55 / weak<55`. Setiap `matched` wajib punya kutipan verbatim
+  dari CV; klaim tanpa bukti dibuang. `weak` = SKIP kecuali `AIHAWK_FORCE_FIT=1`.
+- `salary --jd <file> [--remote|--country|--median]` — angka gaji dari aturan, bukan tebakan.
+- `median --role <role> --country <negara>` — model terpisah: min/median/max lokal + ekuivalen IDR.
+- `salary-plan --jd <file> --location <lokasi> --role <role>` — angka final: range posting > floor remote > median negara, dengan floor IDR 19jt selalu menang.
+- `verify-filled --filled <file>` — Gate C: isian vs profil; typo = `invalid` (block).
+
+**Aturan gaji** (`profile_check.salary_expectation`):
+| Situasi | Ekspektasi | Gagal bila |
+|---|---|---|
+| Posting punya range min–max | **angka maksimum** | di bawah max → `invalid` |
+| Fully remote | `salary_minimum_idr` (floor) | < floor → `invalid`; non-IDR → `invalid` |
+| Onsite luar Indonesia | median tengah negara (model khusus) | ekuivalen IDR < floor → pakai floor IDR |
+| Alasan minta naik | standar negara tujuan + biaya hidup | tidak boleh turun di bawah floor |
+
+Median diminta dengan `temperature=0` supaya stabil. Untuk job berjalan, aturan gaji khusus job
+dipasang sebelum preflight lalu dihapus setelah apply, jadi model form menulis angka yang sama.
+Floor **Rp 19.000.000 THP tidak pernah kalah**, termasuk saat median lokal lebih rendah.
+
+`3-5 years` bukan range uang — range hanya sah bila ada simbol mata uang atau kata skala
+(`juta`, `jt`, `k`, `million`).
 
 **Alur `apply_guarded.py`:**
 ```
-profil → PREFLIGHT → GATE → APPLY → VALIDATE → EXPORT
+GATE A (profil) → GATE B (ATS) → GATE C (isian) → PREFLIGHT → APPLY → VALIDATE/EXPORT
 ```
 | Pertanyaan | Keputusan | Alasan |
 |---|---|---|
@@ -252,6 +276,7 @@ profil → PREFLIGHT → GATE → APPLY → VALIDATE → EXPORT
 | "Tahun React Router / MUI / Vitest" | Lanjut | Gap skill → reframing *fast adapter* |
 | "Onsite 4 hari" (sudah dijawab) | Lanjut | Field sudah di profil |
 | ATS umum tanpa data spesifik | Lanjut | Tak ada yang diputuskan pemilik |
+| Skor ATS `weak` | SKIP job | Buang waktu + risiko ditolak |
 
 Filter deterministik di kode yang membuang duplikat `needs_owner` — bukan model yang inkonsisten.
 Uji: 12 → 5 → 0 untuk gap skill teknis. Gate STOP menulis `data/needs_owner.md`.

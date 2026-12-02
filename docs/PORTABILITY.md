@@ -16,8 +16,9 @@ jalan, CV terpasang benar, dan router terverifikasi.
 |---|---|---|
 | Patch `ORACLE_GUARD` di `session.py` | ✅ | — |
 | Hook export Markdown di `session._ended()` | ✅ | — |
+| Pre-submit check di `apply.py` + `presubmit.py`/`profile_check.py` | ✅ | — |
 | `aihawk/exporter.py` di package | ✅ | — |
-| 4 aturan guard di tabel `answers` | ✅ (dari template) | Nilai placeholder (`{{LOCATION}}`, dll.) |
+| 4 aturan guard + aturan gaji di tabel `answers` | ✅ (dari template) | Nilai placeholder (`{{LOCATION}}`, `{{MIN_SALARY}}`) |
 | Identitas (nama, email, telepon, LinkedIn, DOB) | — | `profile.local.json` |
 | Gaji minimum, kewarganegaraan, notice, pengalaman | — | `profile.local.json` |
 | CV yang di-upload | — | `setup-cv --cv /path/CV.pdf` |
@@ -74,13 +75,19 @@ Yang dilakukan:
    menambahkan teks di sana akan merusak `mail()`. Installer gagal keras bila
    anchor `answers_text()` tidak ditemukan tepat satu kali.
 2. Menyuntik `# BEGIN/END EXPORT_HOOK` ke `_ended()` sebelum `return outcome`.
-3. Menyalin `scripts/exporter.py` ke `src/aihawk/exporter.py` bila belum ada. Kalau versi
+3. Menyuntik `# BEGIN/END PRE_SUBMIT_GUARD` ke `run_on_page()` di `apply.py`, tepat
+   sebelum `submit_and_verify()` dipanggil. Sebelum form dikirim, nilai yang terbaca dari
+   halaman dibandingkan dengan profil: typo seperti `Haidar` → `Aidar` memblokir pengiriman,
+   bukan sekadar memberi peringatan. Installer juga menyalin `presubmit.py` dan
+   `profile_check.py` ke `src/aihawk/` supaya hook itu bisa jalan. Set
+   `AIHAWK_PRE_SUBMIT_CHECK=0` untuk mematikan check pada satu run.
+4. Menyalin `scripts/exporter.py` ke `src/aihawk/exporter.py` bila belum ada. Kalau versi
    yang terpasang masih memakai **path export hardcoded**, installer mencadangkannya lalu
    menggantinya dengan versi portabel (`AIHAWK_EXPORT_DIR`, fallback
    `~/Documents/my-auto-apply`). Set `AIHAWK_EXPORT_DIR` bila ingin arsip lama tetap dipakai.
-4. Men-seed aturan profil ke `answers` dengan `source=person` (tanpa menimpa yang sudah
+5. Men-seed aturan profil ke `answers` dengan `source=person` (tanpa menimpa yang sudah
    ada, kecuali `--force`).
-5. Mengecek endpoint router (`/models`) tanpa mencetak API key.
+6. Mengecek endpoint router (`/models`) tanpa mencetak API key.
 
 Patch bersifat **idempoten**: dijalankan dua kali tidak menggandakan blok. Sebelum menulis,
 file asli dicadangkan ke `session.py.bak-<timestamp>`.
@@ -101,14 +108,15 @@ diperiksa: file yang berekstensi `.pdf` tapi bukan PDF asli ditolak.
 python scripts/install.py doctor
 ```
 
-Sembilan invariant (`doctor`):
+Sepuluh invariant (`doctor`):
 
 ```
 [PASS] guard + export hook      — guard nyangkut di apply(), hook di _ended()
-[PASS] profile rules            — 4 key aturan, source=person
+[PASS] profile rules            — 4 key aturan + aturan gaji, source=person
 [PASS] identity answers         — email + full_name, source=person
 [PASS] forbidden email          — email lama tidak muncul di DB/repo
 [PASS] CV upload format         — _own_cv() akan memilih original-cv.pdf
+[PASS] pre-submit check         — presubmit.py + profile_check.py ada, guard sebelum kirim
 [PASS] export hook              — aihawk/exporter.py portabel (bukan path hardcoded)
 [PASS] filter & scoring         — India dikecualikan, worldwide on, formula 1–5
 [PASS] router reachable         — /models menjawab
@@ -117,7 +125,7 @@ Sembilan invariant (`doctor`):
 
 `doctor` hanya mencetak nama key & status — tidak pernah nilai profil.
 
-Tiga hal yang perlu diingat soal `doctor`:
+Empat hal yang perlu diingat soal `doctor`:
 
 - **Pemeriksaan CV meniru AIHawk.** AIHawk memakai `sorted(glob("original-cv.*"))[0]`,
   jadi kalau ada `.md` atau `.docx` yang namanya lebih dulu secara alfabet, file itulah
@@ -128,6 +136,10 @@ Tiga hal yang perlu diingat soal `doctor`:
   `apply_to_job()`. Guard di `mail()` (tempat `answers` bertipe `dict`), di `_is_closed()`,
   atau di ekor `apply()` semuanya FAIL. `patch_session.py` menolak menulis file bila
   posisinya salah.
+- **Pre-submit check juga diperiksa posisinya.** `doctor` FAIL bila hook tidak berada di
+  `run_on_page()`, atau jika letaknya bukan di antara cabang `if trial:` dan
+  `submit_and_verify()`. Tanpa posisi yang benar, check bisa berjalan setelah form telanjur
+  dikirim.
 - **`--dry-run` tidak pernah menulis.** `python scripts/install.py doctor --dry-run --mark-invalid`
   hanya melaporkan berapa baris `All Cares` yang akan ditandai.
 
@@ -173,6 +185,152 @@ tail -f ~/.aihawk/data/guarded_apply.log
 
 Alur tetap: **preflight → gate → apply → validate → export**. Hanya `submitted` yang
 dianggap berhasil dan diekspor.
+
+---
+
+## Tiga gate sebelum lamaran dianggap layak
+
+Sebelum form dikirim, `apply_guarded.py` menjalankan tiga gate. Masing-masing punya satu
+pertanyaan dan satu jawaban yang jelas — bukan "model merasa sudah benar".
+
+| Gate | Pertanyaan | Alat | Gagal = |
+|---|---|---|---|
+| **A — Profil** | Apakah data kanonik lengkap dan konsisten? | `profile_check.audit_profile` + `oracle profile-check` | STOP, tulis `data/needs_owner.md` |
+| **B — Kecocokan** | Apakah JD benar-benar cocok dengan CV? | `oracle ats-match` | `weak` → SKIP job |
+| **C — Isian** | Apakah yang diisi persis data profil (bukan typo/fabrikasi)? | `profile_check.verify_fields` + `presubmit.py` | `invalid` → blokir kirim |
+
+Hasil ketiganya di DB lokal (`tmp_profile_check.json`, `tmp_ats.json`, `tmp_validate.json`)
+dan log `~/.aihawk/data/guarded_apply.log`. Tidak ada nilai profil yang dicetak ke terminal.
+
+### Gate A — profil kanonik
+
+Sumber kebenaran: `answers` di `jobs.db` (`source='person'` menang, `source='cv'` mengisi
+gap seperti `location`) + `cv.md`. Pemeriksaan deterministik dulu; AI hanya membaca field
+yang ditandai `ai_review` (mis. dua tanggal lahir yang berbeda). Kalau AI tidak tersedia,
+verdict tetap sah — hanya `needs_owner` yang bertambah.
+
+```bash
+./scripts/oracle.sh profile-check --out tmp_profile_check.json
+# stdout: "profile-check: ready|invalid|need_owner"
+```
+
+Yang dicek: field wajib (`first_name`, `last_name`, `full_name`, `email`, `phone`,
+`location`), placeholder `YOUR_*`, format email, panjang telepon internasional, konsistensi
+`full_name` vs bagian nama, dan ada/tidaknya `salary_minimum_idr`.
+
+### Gate B — kecocokan JD vs CV + risiko ATS
+
+```bash
+./scripts/oracle.sh ats-match --jd jd.txt --location "Dubai, UAE" --out tmp_ats.json
+# stderr: "ats-match: 61.3/100 (borderline) | missing critical: 2"
+```
+
+- `must_have` dan `nice_to_have` diekstrak dari JD; tiap `matched` **wajib** menyertakan
+  kutipan verbatim dari CV. Klaim tanpa bukti dibuang dan dicatat sebagai risiko.
+- Skor = `0.65 × must_ratio + 0.25 × nice_ratio + 0.10`. Band: `strong` ≥ 75,
+  `borderline` ≥ 55, `weak` < 55. `weak` = SKIP, kecuali `AIHAWK_FORCE_FIT=1`.
+- `reframes` hanya untuk skill adjacent yang punya bukti di CV — mis. "GraphQL di CV" bisa
+  menjawab "REST/API", tapi tidak pernah mengarang tahun, perusahaan, gelar, atau metrik.
+- `risks` menyebut gap yang tidak bisa ditutup jujur. **ATS bukan jaminan lolos** — ini skor
+  + bukti, bukan prediksi kelulusan.
+
+Karena gate ini memakai model, biayanya nyata: satu panggilan per job. Batch kecil dulu.
+
+### Gate C — validasi isian (anti-typo, anti-fabrikasi)
+
+Dua lapis:
+
+1. **Preflight** (`apply_guarded.py`): jawaban prediksi dari `preflight` dibandingkan dengan
+   profil lewat `verify_fields`. Nilai yang tidak cocok menghentikan job sebelum apply.
+2. **Pre-submit hook** (`presubmit.py`, dipasang di `apply.py`): setelah form siap dan
+   selector kirim diketahui, field **dibaca dari DOM** (`browser_evaluate`), lalu dibandingkan
+   dengan profil. `Haidar` → `Aidar` **memblokir** pengiriman (`profile_mismatch`), bukan
+   sekadar warning. Set `AIHAWK_PRE_SUBMIT_CHECK=0` untuk mematikan pada satu run.
+
+Aturan banding untuk field personal: **exact setelah normalisasi aman** (huruf, aksen,
+spasi, tanda baca, prefix telepon `0…`/`62…`). Kemiripan ≥ 0.86 hanya dipakai untuk
+*medeteksi* typo (`TYPO_SUSPECT`), tidak pernah untuk mengoreksi otomatis. Email dan telepon
+selalu exact — satu digit beda = `MISMATCH`..file CV, consent, checkbox, dan tombol bukan
+data profil, jadi tidak memicu mismatch.
+
+Sesudah submit (`status=submitted`), catatan "What was filled" dibaca dari DB dan diverifikasi
+lagi dengan `oracle verify-filled`. Kalau `invalid`, lamaran **dilaporkan ke pemilik**, bukan
+dianggap sukses.
+
+### Aturan gaji
+
+`profile_check.salary_expectation()` memutuskan angka, bukan model:
+
+| Situasi | Ekspektasi | Batas |
+|---|---|---|
+| Posting menyebut range min–max | **angka maksimum** range itu | di bawah max = `invalid`; di atas max = `warn` |
+| Fully remote, tanpa range | `salary_minimum_idr` (floor) | < floor = `invalid`; mata uang wajib IDR |
+| Onsite di luar Indonesia | **median tengah negara tujuan**, diminta ke model khusus | kalau ekuivalen IDR < floor, floor yang dipakai |
+| Onsite dalam negeri tanpa data | `need_ai` | minta median, jangan menebak |
+
+Aturan floor tidak pernah kalah: **Rp 19.000.000 THP adalah batas bawah mutlak.** Kalau median lokal
+negara tujuan ternyata di bawah itu setelah dikonversi, sistem memakai floor dalam IDR, bukan angka lokal.
+
+Median diminta lewat model terpisah (`oracle median`, `AIHAWK_MEDIAN_MODEL`), bukan dari model yang
+mengisi form:
+
+```bash
+./scripts/oracle.sh median --role "Full Stack Developer" --country Thailand --seniority "2-3 years"
+# -> {currency: THB, min: 45000, median: 60000, max: 80000, median_idr: 27000000, basis: ...}
+
+./scripts/oracle.sh salary-plan --jd jd.txt --location "Bangkok, TH" --role "Full Stack Developer"
+# -> expected 60000 THB, source market_median (atau market_median_floor)
+```
+
+Suhu model dipin ke 0 supaya angkanya stabil antar run. Untuk job berjalan, aturan gaji khusus job
+(`_field_rule_salary_this_job`) dipasang sebelum preflight lalu dihapus setelah apply, sehingga model
+form menulis angka yang sama dengan rencana — termasuk alasan kenaikan gaji (standar negara tujuan +
+biaya hidup) tanpa pernah turun di bawah floor.
+
+### Arsip lamaran mencatat angka yang benar-benar dikirim
+
+Posting yang tidak menyebut gaji tidak boleh membuat arsip terbaca seolah tidak ada angka yang
+dikirim. `apply_guarded.py` menaruh nilai final di `AIHAWK_SALARY_LABEL` sebelum apply, dan
+`exporter.py` menuliskannya di samping kata posting:
+
+```
+- **Gaji**: Not disclosed / Negotiable | diisi: 80,000 THB/bulan (median lokal)
+- **Gaji**: Salary: THB 60,000 - 90,000 per month | diisi: 80,000 THB/bulan (median lokal)
+```
+
+Label mengikuti sumber aturan supaya bisa diaudit: `median lokal`, `floor; median lokal di bawah
+floor`, `maksimum range posting`, atau `floor remote`.
+
+Pembacaan angka sengaja konservatif: `3-5 years` **bukan** range uang. Range hanya sah bila
+ada simbol mata uang (`Rp`, `$`, `€`, …) atau kata skala (`juta`, `jt`, `k`, `million`).
+Estimasi median dari model diberi label sumbernya di JSON supaya bisa diaudit.
+
+### Bukti cepat (tanpa menyentuh DB asli)
+
+```bash
+# 33 kasus: nama, email, telepon, range max, remote floor, median overseas,
+# currency THB, advisory fields, dan floor yang selalu menang
+python scripts/profile_check.py --selftest
+
+# patcher pada salinan apply.py (tidak menyentuh library)
+python scripts/patch_session.py --file /tmp/apply.py --dry-run
+```
+
+`--selftest` wajib hijau sebelum commit yang menyentuh `profile_check.py`. Test suite-nya
+mencakup `Haidar`/`Aidar` (typo → `TYPO_SUSPECT` → `invalid`), email berbeda, telepon beda
+satu digit, posting range, remote di bawah floor, median overseas, mata uang THB, serta
+field advisory (preferred location, work authorization, alasan gaji) yang tidak boleh memblokir.
+
+### Uji satu lamaran, bukan delapan
+
+```bash
+AIHAWK_MAX_JOBS=1 AIHAWK_DRY_RUN=1 AIHAWK_PRE_SUBMIT_LOG=1 \
+  uv tool run --from aihawk python -u scripts/apply_guarded.py
+```
+
+Dry run mengisi form, menjalankan pre-submit check, lalu berhenti tanpa mengirim. Setelah itu
+jalankan tanpa `AIHAWK_DRY_RUN` untuk mengirim satu lamaran. `AIHAWK_PRE_SUBMIT_LOG=1` menulis
+satu baris `ok=... fields=N checked=N` ke `~/.aihawk/data/presubmit.log` — tanpa nilai pribadi.
 
 ---
 

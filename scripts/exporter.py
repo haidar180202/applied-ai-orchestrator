@@ -42,6 +42,18 @@ def extract_salary_hint(description: str) -> str:
     return "Not disclosed / Negotiable"
 
 
+def salary_line(description: str) -> str:
+    """The posting's own wording, plus the figure that was actually submitted.
+
+    A posting that states no range must not make the archive read as if nothing
+    was sent: the caller sets ``AIHAWK_SALARY_LABEL`` to the value that went into
+    the form, and it is shown next to the posting's silence.
+    """
+    posted = extract_salary_hint(description)
+    filled = (os.environ.get("AIHAWK_SALARY_LABEL") or "").strip()
+    return f"{posted} | diisi: {filled}" if filled else posted
+
+
 def _stamp(moment: datetime.datetime | None = None) -> str:
     return (moment or datetime.datetime.now()).strftime("%Y%m%d-%H%M%S")
 
@@ -74,7 +86,7 @@ def export_applied_job(
         final_url = str(getattr(proof, "url", "") or "")
         shot = str(getattr(proof, "shot", "") or "")
         when = sent_at or now.strftime("%Y-%m-%d %H:%M:%S")
-        salary = extract_salary_hint(getattr(job, "description", "") or "")
+        salary = salary_line(getattr(job, "description", "") or "")
         uploaded = resume_path.name if resume_path and resume_path.exists() else "original-cv.pdf"
 
         body = (

@@ -39,8 +39,14 @@ try:  # running as ``python scripts/install.py``
         find_within,
         has_guard_logic,
         has_hook_logic,
+        has_presubmit_logic,
         next_def_offset,
+        function_offset,
+        next_function_offset,
+        patch_apply_file,
         patch_file,
+        PRESUBMIT_BEGIN,
+        verify_presubmit_placement,
     )
 except ImportError:  # running as ``python -m scripts.install``
     from scripts.patch_session import (
@@ -51,8 +57,14 @@ except ImportError:  # running as ``python -m scripts.install``
         find_within,
         has_guard_logic,
         has_hook_logic,
+        has_presubmit_logic,
         next_def_offset,
+        function_offset,
+        next_function_offset,
+        patch_apply_file,
         patch_file,
+        PRESUBMIT_BEGIN,
+        verify_presubmit_placement,
     )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -69,6 +81,7 @@ RULE_KEYS = (
     "location_field_rule",
     "salary_field_rule",
     "work_authorization_rule",
+    "work_arrangement_rule",
 )
 
 IDENTITY_KEYS = (
@@ -258,11 +271,40 @@ def patch_targets(aihawk_dir: Path, dry_run: bool) -> dict[str, str]:
     except PatchError as exc:
         raise SystemExit(f"patch failed: {exc}")
 
+    apply_py = aihawk_dir / "src" / "aihawk" / "apply.py"
+    try:
+        statuses.update(patch_apply_file(apply_py, dry_run=dry_run))
+    except PatchError as exc:
+        raise SystemExit(f"pre-submit patch failed: {exc}")
+
+    # The pre-submit check imports these two modules from inside the package.
+    for source in (REPO_ROOT / "scripts" / "presubmit.py", REPO_ROOT / "scripts" / "profile_check.py"):
+        target = aihawk_dir / "src" / "aihawk" / source.name
+        if source.resolve() == target.resolve():
+            continue
+        if dry_run:
+            statuses[source.name] = "would copy"
+            continue
+        shutil.copy2(source, target)
+        statuses[source.name] = "copied"
+
     destination = aihawk_dir / "src" / "aihawk" / "exporter.py"
+    wanted = EXPORTER_SRC.read_text(encoding="utf-8", errors="ignore")
     if destination.is_file():
         existing = destination.read_text(encoding="utf-8", errors="ignore")
-        if exporter_is_portable(existing):
-            statuses["exporter"] = "present (portable)"
+        if existing == wanted:
+            statuses["exporter"] = "present (up to date)"
+        elif exporter_is_portable(existing):
+            # Portable but out of date: an improvement would never reach the library otherwise.
+            if dry_run:
+                statuses["exporter"] = "would update (portable, content changed)"
+            else:
+                stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+                backup = destination.with_name(destination.name + f".bak-{stamp}")
+                shutil.copy2(destination, backup)
+                shutil.copy2(EXPORTER_SRC, destination)
+                statuses["exporter"] = "updated (portable, content changed)"
+                statuses["backup"] = str(backup)
         elif dry_run:
             statuses["exporter"] = "would replace (hardcoded export path)"
         else:
@@ -279,10 +321,41 @@ def patch_targets(aihawk_dir: Path, dry_run: bool) -> dict[str, str]:
         shutil.copy2(EXPORTER_SRC, destination)
         statuses["exporter"] = "copied"
 
-    for key in ("guard", "hook", "exporter", "backup", "write"):
+    for key in ("guard", "hook", "presubmit", "presubmit.py", "profile_check.py", "exporter", "backup", "write"):
         if key in statuses:
             print(f"  {key}: {statuses[key]}")
     return statuses
+
+
+def check_presubmit(aihawk_dir: Path) -> tuple[str, str]:
+    """The pre-submit check must be installed *and* sit before the send call."""
+    package = aihawk_dir / "src" / "aihawk"
+    missing = [str(package / name) for name in ("presubmit.py", "profile_check.py") if not (package / name).is_file()]
+    if missing:
+        return "FAIL", "missing: " + ", ".join(missing)
+
+    apply_py = package / "apply.py"
+    if not apply_py.is_file():
+        return "FAIL", f"not found: {apply_py}"
+    text = apply_py.read_text(encoding="utf-8")
+    if not has_presubmit_logic(text):
+        return "FAIL", "pre-submit guard missing; rerun install"
+    try:
+        verify_presubmit_placement(text)
+    except PatchError as exc:
+        return "FAIL", str(exc)
+
+    run_at = function_offset(text, "run_on_page")
+    stop = next_function_offset(text, run_at)
+    ready_at = find_within(text, ('report.status != "ready"',), run_at, stop)
+    guard_at = find_within(text, (PRESUBMIT_BEGIN, "check_before_submit"), run_at, stop)
+    trial_at = find_within(text, ("if trial:",), run_at, stop)
+    send_at = find_within(text, ("sent = await submit_and_verify(",), run_at, stop)
+    if not (run_at < ready_at < guard_at < trial_at < send_at < stop):
+        return "FAIL", "pre-submit guard must sit after the ready check and before the trial return / send"
+    if os.environ.get("AIHAWK_PRE_SUBMIT_CHECK", "1") == "0":
+        return "SKIP", "AIHAWK_PRE_SUBMIT_CHECK=0 disables the check"
+    return "PASS", f"presubmit + profile_check copied; guard before submit at {guard_at}"
 
 
 def check_router() -> tuple[str, str]:
@@ -371,7 +444,8 @@ def check_rules(db_path: Path) -> tuple[str, str]:
         return "FAIL", "missing: " + ", ".join(missing)
     if wrong_source:
         return "FAIL", "source != person: " + ", ".join(wrong_source)
-    return "PASS", f"{len(RULE_KEYS)} rules with source=person"
+    salary_rules = sum(1 for key in rows if key.startswith(("_field_rule_salary_", "salary_field_rule")))
+    return "PASS", f"{len(RULE_KEYS)} rules with source=person; {salary_rules} salary rule(s)"
 
 
 def check_identity(db_path: Path) -> tuple[str, str]:
@@ -575,6 +649,7 @@ def run_doctor(args: argparse.Namespace) -> int:
         ("identity answers", *check_identity(db_path)),
         ("forbidden email", *check_forbidden_email(db_path)),
         ("CV upload format", *check_cv(workspace)),
+        ("pre-submit check", *check_presubmit(aihawk_dir)),
         ("export hook", *check_export(aihawk_dir)),
         ("filter & scoring", *check_filters(workspace, aihawk_dir)),
         ("router reachable", *check_router()),
