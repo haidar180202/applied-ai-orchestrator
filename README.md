@@ -68,6 +68,22 @@ Profil lama di DB lokal (`source=person`) dideteksi dan tidak ditanya ulang. Pro
 diisi lewat wizard; data langsung masuk DB lokal, bukan repo. `aio install` menolak jalan sebelum
 `aio config` lengkap.
 
+### Skill
+
+`skill/SKILL.md` ikut terbawa sebagai dokumentasi referensi saat package dipasang. Namun,
+`aio config` dan `aio install` **tidak** menyalin atau mengaktifkannya ke
+`~/.config/opencode/skills/` secara otomatis.
+
+Guardrail runtime tetap dijalankan oleh kode di `scripts/`, terutama:
+
+- `profile_check.py` — validasi profil dan aturan gaji;
+- `presubmit.py` — blokir typo/mismatch sebelum submit;
+- `apply_guarded.py` — orkestrasi Gate A/B/C;
+- `oracle.py` — analisis profil, ATS, gaji, dan verifikasi isian.
+
+Jadi skill adalah acuan agent/operator, sedangkan proteksi aplikasi berasal dari kode yang
+dijalankan. Aktivasi skill global OpenCode merupakan langkah terpisah dan manual setelah review.
+
 ### Perintah utama
 
 | Perintah | Fungsi |
