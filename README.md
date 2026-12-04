@@ -1,159 +1,247 @@
 # applied-ai-orchestrator
 
-CLI ringan untuk mengorkestrasi auto-apply AIHawk dengan **Profile Oracle**: setiap field form dijawab hanya dari profil terverifikasi, ditanya bila data kurang, divalidasi sebelum/sesudah submit, dan lamaran `submitted` diekspor otomatis ke Markdown.
+A lightweight CLI for orchestrating AIHawk auto-apply with a **Profile Oracle**. Every form field
+must come from verified profile data, missing material data stops the flow for owner clarification,
+and submitted applications are validated and exported to Markdown.
 
-> Repo ini **hanya kode**. Tidak ada API key, CV, database, riwayat lamaran, atau data pribadi yang di-commit — semuanya dibaca dari mesin lokal saat runtime.
+> This repository contains code and templates only. API keys, CVs, databases, application history,
+> and personal data stay on the local machine and are never committed.
 
-## Isi
+## What is included
 
-| File | Fungsi |
+| File | Purpose |
 |---|---|
-| `scripts/oracle.py` | Profile Oracle: `bundle` (ringkasan profil), `preflight` (prediksi field + jawaban dari profil), `validate` (cek isian vs profil), `profile-check` (audit profil), `ats-match` (skor JD vs CV + risiko ATS), `salary` (angka gaji sesuai aturan), `verify-filled` (isian vs profil, typo = block) |
-| `scripts/oracle.sh` | Wrapper Oracle di environment AIHawk + NINE Router |
-| `scripts/profile_check.py` | Cek deterministik: normalisasi, audit profil, exact-match field, aturan gaji, `--selftest` 17 kasus |
-| `scripts/presubmit.py` | Hook pre-submit: baca field dari DOM, blokir kirim bila ada typo/mismatch |
-| `scripts/assist.py` / `.sh` | Helper: `budget` (hitung token), `think` (analisis JD vs CV), `ask` (tanya ke model) |
-| `scripts/apply_guarded.py` | Alur apply berjaga: Gate A (profil) → Gate B (ATS) → Gate C (isian) → apply → validate → export |
-| `scripts/proof_apply.py` | Harness apply yang membuktikan satu lamaran benar-benar `submitted` |
-| `scripts/exporter.py` | Exporter satu-file Markdown untuk status `submitted`; kolom **Gaji** menampilkan kata posting *dan* angka yang benar-benar dikirim |
-| `scripts/install.py` | Installer portabel: patch `session.py` + `apply.py`, seed rules, setup CV, `doctor` 10 invariant |
-| `scripts/patch_session.py` | Injector marker-based untuk `ORACLE_GUARD`, hook export, dan `PRE_SUBMIT_GUARD` (idempoten, gagal keras) |
-| `scripts/selfcheck.py` | Uji patcher pada salinan `session.py`: posisi guard/hook, idempotensi, penolakan salah tempat |
-| `config/rules.example.json` | Template aturan guard + aturan gaji (range/remote/overseas) dengan placeholder |
-| `config/aihawk.example.yaml` | Referensi router/filter/scoring (tanpa secret) |
-| `docs/PORTABILITY.md` | Panduan pasang di device baru, tiga gate, aturan gaji, 10 invariant `doctor` |
-| `profile.example.json` | Template aturan pribadi — salin ke `profile.local.json` (di-ignore) |
+| `aio/` | One-command CLI for configuration, installation, checks, apply, and upgrades |
+| `scripts/oracle.py` | Profile Oracle: profile bundle, preflight, validation, ATS matching, salary planning, and filled-form verification |
+| `scripts/oracle.sh` | Oracle wrapper for the AIHawk environment and local router |
+| `scripts/profile_check.py` | Deterministic profile, identity, salary, and field validation; `--selftest` runs 33 cases |
+| `scripts/presubmit.py` | DOM pre-submit guard; blocks identity mismatches and suspected typos |
+| `scripts/assist.py` / `.sh` | Token budget, JD/CV analysis, and model-assistance helpers |
+| `scripts/apply_guarded.py` | Gate A (profile) → Gate B (ATS) → Gate C (filled form) → apply → validate → export |
+| `scripts/proof_apply.py` | Harness for proving a real `submitted` result |
+| `scripts/exporter.py` | One-file Markdown export for submitted applications |
+| `scripts/install.py` | Legacy installer: patches AIHawk, seeds rules, installs the CV, and runs doctor checks |
+| `scripts/patch_session.py` | Idempotent marker-based injector with hard failure on unexpected upstream changes |
+| `scripts/selfcheck.py` | Patcher placement, idempotency, and negative-case checks |
+| `config/` | Rule and router templates without secrets |
+| `skill/SKILL.md` | Agent/operator reference for the full auto-apply workflow |
+| `docs/PORTABILITY.md` | Device setup, gates, salary rules, and doctor invariants |
 
-## Prasyarat
+## Requirements
 
-- Linux/macOS/WSL.
+- Linux, macOS, or WSL.
 - Python 3.10+.
-- `uv` untuk jalur utama. `get.sh` memasangnya bila belum ada.
-- Router lokal aktif saat menjalankan `aio config`.
+- `uv` for the recommended installation path. The fallback bootstrap installs it if needed.
+- A reachable local router when running `aio config`.
 
-## Instalasi
+## Installation
 
-### Jalur utama: satu perintah
+### Recommended: install with one command
 
 ```bash
 uv tool install git+https://github.com/haidar180202/applied-ai-orchestrator
-aio config      # router, folder, profil; belum menyentuh AIHawk
-aio install     # patch AIHawk + seed rules
-aio doctor      # 10 invariant
+aio config      # configure router, paths, and local profile
+aio install    # patch AIHawk and seed rules
+aio doctor     # verify the 10 invariants
 ```
 
-Untuk mesin tanpa `uv`, bootstrap sekali:
+For a machine without `uv`, use the bootstrap script:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/haidar180202/applied-ai-orchestrator/main/get.sh | bash
 ```
 
-Pin versi dengan `AIO_REF=v1.1.0`. `get.sh` hanya memasang CLI. Ia tidak membaca atau menulis
-profil, tidak menambal AIHawk, dan tidak meminta secret.
+Pin the installer to a release or branch when needed:
 
-### Konfigurasi
+```bash
+AIO_REF=v1.1.0 curl -fsSL https://raw.githubusercontent.com/haidar180202/applied-ai-orchestrator/main/get.sh | bash
+```
 
-`aio config` menyimpan konfigurasi ke `~/.config/applied-ai-orchestrator/config.json` dengan
-permission `600`, lalu memperbarui `~/.aihawk/.env` dengan backup. API key selalu disamarkan di
-output. Jika AIHawk belum ditemukan, CLI **menawarkan** clone; tidak clone diam-diam.
+`get.sh` only installs the CLI. It does not read or write profile data, patch AIHawk, or request
+secrets.
+
+## Configuration
+
+Run the wizard before installation:
 
 ```bash
 aio config
+```
+
+The wizard:
+
+- detects an existing AIHawk checkout;
+- offers to clone AIHawk when it is missing, never cloning silently;
+- tests the router endpoint before saving;
+- stores configuration in `~/.config/applied-ai-orchestrator/config.json` with mode `600`;
+- updates `~/.aihawk/.env` per key after creating a backup;
+- masks API keys in terminal output;
+- detects existing `answers` rows with `source=person` and avoids asking for them again;
+- writes new profile answers to the local database with `source=person`.
+
+Useful commands:
+
+```bash
 aio config show
 aio config path
 aio config set paths.export_dir "$HOME/Documents/my-auto-apply"
+aio status
 ```
 
-Profil lama di DB lokal (`source=person`) dideteksi dan tidak ditanya ulang. Profil baru dapat
-diisi lewat wizard; data langsung masuk DB lokal, bukan repo. `aio install` menolak jalan sebelum
-`aio config` lengkap.
+`aio install` refuses to patch AIHawk until the required configuration is available.
 
-### Skill
+### Skill and runtime behavior
 
-`skill/SKILL.md` ikut terbawa sebagai dokumentasi referensi saat package dipasang. Namun,
-`aio config` dan `aio install` **tidak** menyalin atau mengaktifkannya ke
-`~/.config/opencode/skills/` secara otomatis.
+`skill/SKILL.md` is bundled as agent/operator documentation. `aio config` and `aio install` do
+**not** copy it into `~/.config/opencode/skills/` or activate it as a global OpenCode skill.
+Global skill activation is a separate, manual step after review.
 
-Guardrail runtime tetap dijalankan oleh kode di `scripts/`, terutama:
+Runtime protection comes from executable code, especially:
 
-- `profile_check.py` — validasi profil dan aturan gaji;
-- `presubmit.py` — blokir typo/mismatch sebelum submit;
-- `apply_guarded.py` — orkestrasi Gate A/B/C;
-- `oracle.py` — analisis profil, ATS, gaji, dan verifikasi isian.
+- `profile_check.py` — profile, identity, and salary validation;
+- `presubmit.py` — pre-submit DOM mismatch and typo blocking;
+- `apply_guarded.py` — Gate A/B/C orchestration;
+- `oracle.py` — profile, ATS, salary, and filled-form analysis.
 
-Jadi skill adalah acuan agent/operator, sedangkan proteksi aplikasi berasal dari kode yang
-dijalankan. Aktivasi skill global OpenCode merupakan langkah terpisah dan manual setelah review.
+## Main commands
 
-### Perintah utama
-
-| Perintah | Fungsi |
+| Command | Purpose |
 |---|---|
-| `aio config` | wizard konfigurasi |
-| `aio install` | patch AIHawk + seed rules |
-| `aio doctor` | cek 10 invariant |
-| `aio setup-cv --cv FILE.pdf` | pasang CV |
-| `aio apply` | apply berjaga Gate A/B/C |
-| `aio oracle <subcommand>` | teruskan ke Oracle |
-| `aio status` | status config, AIHawk, profil, gate |
-| `aio upgrade` | upgrade CLI lalu reapply |
+| `aio config` | Interactive configuration wizard |
+| `aio install` | Patch AIHawk and seed rules |
+| `aio install --dry-run` | Preview changes without writing |
+| `aio doctor` | Check the 10 invariants |
+| `aio setup-cv --cv FILE.pdf` | Install the uploadable CV |
+| `aio apply` | Run the guarded Gate A/B/C flow |
+| `aio oracle <subcommand>` | Forward a command to the Oracle |
+| `aio status` | Show configuration, AIHawk, profile, and gate status |
+| `aio upgrade` | Upgrade the CLI, then reapply the patch |
 
-Jalur lama tetap didukung: `python scripts/install.py ...`, `scripts/oracle.sh`, dan
-`scripts/assist.sh`.
-
-## Pemakaian
+Legacy entry points remain supported:
 
 ```bash
-# 1. Ringkasan profil (aman, tanpa nilai rahasia)
-./scripts/oracle.sh bundle
-
-# 2. Prediksi field form dari job description → JSON + daftar needs_owner
-./scripts/oracle.sh preflight --jd path/ke/jd.txt --out hasil_preflight.json
-
-# 3. Validasi isian form vs profil → valid | invalid | need_owner
-./scripts/oracle.sh validate --filled path/ke/what_was_filled.txt --out hasil_validate.json
-
-# 4. Tiga gate + gaji
-./scripts/oracle.sh profile-check --out hasil_profil.json          # Gate A: profil siap?
-./scripts/oracle.sh ats-match --jd path/ke/jd.txt --location "Dubai, UAE" --out hasil_ats.json
-./scripts/oracle.sh median --role "Full Stack Developer" --country Thailand   # median negara (model khusus)
-./scripts/oracle.sh salary-plan --jd path/ke/jd.txt --location "Bangkok, TH" --role "Full Stack Developer"
-./scripts/oracle.sh verify-filled --filled path/ke/filled.txt --out hasil_verify.json
-python scripts/profile_check.py --selftest                          # 33 kasus, harus hijau
-
-# 5. Helper
-./scripts/assist.sh budget --file cv.md
-./scripts/assist.sh think --jd path/ke/jd.txt
-
-# 6. Apply berjaga (jalankan terpisah; log ke ~/.aihawk/data/guarded_apply.log)
-setsid uv tool run --from aihawk python -u ./scripts/apply_guarded.py &
+python scripts/install.py ...
+scripts/oracle.sh ...
+scripts/assist.sh ...
 ```
 
-`apply_guarded.py` menjalankan **Gate A → B → C** sebelum apply:
+## Usage
 
-- **A** — profil tidak konsisten → STOP, tulis `data/needs_owner.md`.
-- **B** — skor `weak` (< 55) → SKIP job. `AIHAWK_FORCE_FIT=1` untuk memaksa.
-- **C** — isian tidak cocok dengan profil → blokir. Di form nyata, `presubmit.py`
-  membaca DOM dan menolak kirim bila `Haidar` tertulis `Aidar`.
+```bash
+# Profile summary without printing secret values
+./scripts/oracle.sh bundle
 
-Gaji tidak ditebak model form: range posting → maksimum; remote → floor; onsite luar negeri →
-median negara dari model terpisah (`oracle median`), dan **floor Rp 19.000.000 THP selalu menang**.
-Uji satu lamaran: `AIHAWK_MAX_JOBS=1`, tambah `AIHAWK_DRY_RUN=1` untuk latihan tanpa kirim.
+# Predict form fields from a job description
+./scripts/oracle.sh preflight --jd path/to/jd.txt --out preflight.json
 
-## Prinsip
+# Validate captured form values against the profile
+./scripts/oracle.sh validate --filled path/to/filled.txt --out validation.json
 
-1. **Zero fabrication** — Oracle hanya menjawab dari profil; tidak mengarang tahun, perusahaan, metrik, atau skill.
-2. **Need-owner gate** — data material yang absen (gaji, visa, tanggal lahir, dll.) menghentikan alur dan ditanyakan ke pemilik, bukan ditebak model.
-3. **Fast-adapter reframing** — gap skill teknis diakui jujur, bukan diklaim sebagai pengalaman.
-4. **Validasi dua arah** — isian dicek sebelum submit (Gate C + hook pre-submit) dan sesudah submit (`verify-filled`). Typo pada nama/email/telepon = blokir, bukan peringatan.
-5. **Gaji dari aturan, bukan perasaan** — range posting → angka maksimum; remote → floor IDR THP; onsite luar negeri → median pasar.
-6. **Submitted only** — yang dianggap berhasil hanya status `submitted`; `unconfirmed`/`blocked`/`failed` tidak dihitung dan tidak diekspor.
+# Gate A: profile readiness
+./scripts/oracle.sh profile-check --out profile-check.json
 
-## Model
+# Gate B: JD/CV fit and ATS risk
+./scripts/oracle.sh ats-match --jd path/to/jd.txt --location "Dubai, UAE" --out ats.json
 
-Default router model mengikuti konfigurasi lokal. `aio config` menyimpan fallback dan median model;
-secret tidak masuk repo. Provider mati `ag/*` dan `ocg/*` tidak direkomendasikan. Untuk data pribadi,
-gunakan model zero-retention sesuai `skills/model-routing`.
+# Salary planning
+./scripts/oracle.sh median --role "Full Stack Developer" --country Thailand
+./scripts/oracle.sh salary-plan --jd path/to/jd.txt --location "Bangkok, TH" --role "Full Stack Developer"
 
-## Lisensi
+# Gate C: filled-form verification; identity typos are blocked
+./scripts/oracle.sh verify-filled --filled path/to/filled.txt --out verify.json
 
-Penggunaan pribadi.
+# Run deterministic tests
+python scripts/profile_check.py --selftest
+```
+
+For a guarded apply run:
+
+```bash
+AIHAWK_MAX_JOBS=1 AIHAWK_DRY_RUN=1 aio apply
+```
+
+Remove `AIHAWK_DRY_RUN=1` only after reviewing the preflight output and accepting a live run.
+For long-running sessions, use the documented detached-process pattern and keep the log path local.
+
+## Safety gates
+
+`apply_guarded.py` executes this sequence:
+
+```text
+Gate A (profile) → Gate B (ATS fit) → Gate C (filled form) → preflight → apply → validate/export
+```
+
+- **Gate A:** inconsistent or missing profile data stops the job and creates an owner-questions artifact.
+- **Gate B:** weak fit (`<55`) skips the job unless `AIHAWK_FORCE_FIT=1` is explicitly set.
+- **Gate C:** a form value that does not match the canonical profile blocks submission.
+- Identity typos, email mismatches, and phone mismatches are blocking failures, not warnings.
+- Advisory prose fields, such as salary reason or work authorization paraphrases, do not block by themselves.
+- Material unknowns such as salary, visa, date of birth, start date, or work arrangement require clarification.
+
+## Salary rules
+
+Salary is determined by explicit rules, not by the form model's guess:
+
+1. A posting range → submit the maximum value.
+2. Fully remote → submit at least the configured IDR take-home floor.
+3. Onsite outside the home country → use a separate country/role market-median query.
+4. If the converted median is below the floor, the floor wins.
+5. Salary reasoning uses the destination country's standard and cost of living without inventing facts.
+6. `3-5 years` is not a salary range; a range requires a currency symbol or scale word such as `million`, `k`, `jt`, or `juta`.
+
+The current default floor is IDR 19,000,000 take-home per month. Keep local policy/configuration as
+the source of truth; do not hardcode personal values in the repository.
+
+## Proof of submission
+
+Only `status == "submitted"` counts as a successful application. A TUI row marked `sent` is not
+proof by itself.
+
+| Status | Meaning |
+|---|---|
+| `submitted` | The page confirmed the application |
+| `unconfirmed` | A click occurred, but confirmation evidence is missing |
+| `blocked`, `failed`, `refused` | The application was not submitted |
+
+Verification should use the local workspace database, applied CSV, final URL/page evidence,
+screenshot evidence when available, and the Markdown export. Export runs only for `submitted`.
+
+## CV upload rules
+
+AIHawk uses two different CV representations:
+
+- `$AIHAWK_WORKSPACE/cv.md` — text parsed and supplied to the form model;
+- `$AIHAWK_WORKSPACE/data/cvs/original-cv.*` — the file uploaded to ATS forms.
+
+Most ATS forms reject Markdown uploads. Install a real PDF and remove stale alternatives:
+
+```bash
+CVS="$AIHAWK_WORKSPACE/data/cvs"
+cp "$CV_SOURCE_PDF" "$CVS/original-cv.pdf"
+rm -f "$CVS/original-cv.md"
+printf '%s' "CV.pdf" > "$CVS/cv-name.txt"
+```
+
+Do not replace `cv.md` when fixing the upload format. The parsed text and upload file serve different purposes.
+
+## Model and privacy policy
+
+Use the configured zero-retention model for profile, CV, application, client-code, and secret data.
+Verify provider availability before routing. Do not use unavailable `ag/*` or `ocg/*` providers.
+Do not send sensitive data to free models whose policy permits training/retention or says not to
+submit personal or confidential data. See `skill/SKILL.md` for the current routing and privacy table.
+
+## Principles
+
+1. **Zero fabrication** — never invent experience, employers, dates, certificates, metrics, or skills.
+2. **Owner clarification** — missing material data stops the flow; it is not guessed.
+3. **Fast-adapter framing** — adjacent skills are framed honestly, not claimed as experience.
+4. **Bidirectional validation** — verify before submit and after submit.
+5. **Rules over intuition** — salary and location follow deterministic policy.
+6. **Submitted only** — unconfirmed, blocked, and failed applications are not counted or exported.
+7. **Secret hygiene** — never print or commit API keys, tokens, CVs, databases, or personal data.
+8. **No orphan processes** — stop detached browser/apply processes before reporting completion.
+
+## License
+
+For personal use.
